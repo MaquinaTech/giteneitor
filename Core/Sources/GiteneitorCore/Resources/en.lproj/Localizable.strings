@@ -1,0 +1,21 @@
+/* GitError */
+"The server rejected the push. The branch may be protected." = "The server rejected the push. The branch may be protected.";
+"The remote has changes you don't have. Pull before pushing." = "The remote has changes you don't have. Pull before pushing.";
+"Could not authenticate with the remote. Check your SSH key or credentials." = "Could not authenticate with the remote. Check your SSH key or credentials.";
+"Could not connect to the remote." = "Could not connect to the remote.";
+"The remote repository was not found, or you don't have access to it." = "The remote repository was not found, or you don't have access to it.";
+"You have local changes that would be lost. Commit or discard them first." = "You have local changes that would be lost. Commit or discard them first.";
+"Your branch and the remote one have diverged." = "Your branch and the remote one have diverged.";
+"There are conflicts to resolve." = "There are conflicts to resolve.";
+"There are no staged changes to commit." = "There are no staged changes to commit.";
+"A git hook rejected the operation. Check the details." = "A git hook rejected the operation. Check the details.";
+"git produced no output for %lld minutes and was stopped. A slow hook or the network may be the cause." = "git produced no output for %lld minutes and was stopped. A slow hook or the network may be the cause.";
+"git produced no output for %lld seconds and was stopped. A slow hook or the network may be the cause." = "git produced no output for %lld seconds and was stopped. A slow hook or the network may be the cause.";
+"git took too long and was stopped." = "git took too long and was stopped.";
+"A merge, rebase or similar operation is in progress. Finish or abort it first." = "A merge, rebase or similar operation is in progress. Finish or abort it first.";
+"git %@ failed (code %lld)." = "git %@ failed (code %lld).";
+
+/* Repository */
+"Detached HEAD: there is no branch to push." = "Detached HEAD: there is no branch to push.";
+"There is no operation in progress." = "There is no operation in progress.";
+"Not deleted because they are nested repositories: %@" = "Not deleted because they are nested repositories: %@";
