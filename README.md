@@ -2,6 +2,8 @@
 
 **A native, featherweight Git client for macOS, built for the age of coding agents.**
 
+**Website:** [giteneitor.vercel.app](https://giteneitor.vercel.app) ([en español](https://giteneitor.vercel.app/es/))
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
   <img src="docs/screenshot-light.png" width="1240" alt="Giteneitor's main window: a sidebar of repositories grouped by folder (backend, frontend, platform), each with its branch, its number of changed files and its commits to pull or push; the web-app repository is open, with its staged and unstaged files on the left and the diff of a changed file on the right, its added and removed lines and changed words highlighted.">
