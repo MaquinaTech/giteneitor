@@ -291,3 +291,70 @@ export component Clipboard inherits Rectangle {
     }
     input := TextInput { single-line: false; }
 }
+
+// A field for several lines of text.
+export component TextArea inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited;
+    callback key-pressed(event: KeyEvent) -> EventResult;
+    out property <bool> has-focus: input.has-focus;
+
+    border-radius: 7px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.field;
+    forward-focus: input;
+
+    accessible-role: text-input;
+    accessible-label: placeholder;
+    accessible-value: text;
+    accessible-action-set-value(value) => { root.text = value; root.edited(); }
+
+    // The placeholder goes with the text: it takes the same place.
+    if root.text == "" && input.preedit-text == "": Text {
+        x: 9px;
+        y: 7px;
+        text: root.placeholder;
+        color: Theme.tertiary;
+        font-size: Theme.font-size;
+    }
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: @tr("Cut"); enabled: input.has-selection; activated => { input.cut(); } }
+            MenuItem { title: @tr("Copy"); enabled: input.has-selection; activated => { input.copy(); } }
+            MenuItem { title: @tr("Paste"); activated => { input.paste(); } }
+            MenuItem { title: @tr("Select All"); activated => { input.select-all(); } }
+        }
+        flickable := Flickable {
+            x: 9px;
+            y: 7px;
+            width: parent.width - 18px;
+            height: parent.height - 14px;
+            mouse-drag-pan-enabled: false;
+            content-width: self.width;
+            content-height: max(self.height, input.preferred-height);
+            input := TextInput {
+                accessible-role: none;
+                width: parent.width;
+                height: max(flickable.height, self.preferred-height);
+                single-line: false;
+                wrap: word-wrap;
+                color: Theme.text;
+                font-size: Theme.font-size;
+                selection-background-color: Theme.text-selection;
+                selection-foreground-color: Theme.text;
+                edited => { root.edited(); }
+                key-pressed(event) => { return root.key-pressed(event); }
+                // Keeps the cursor in sight.
+                cursor-position-changed(position) => {
+                    if (position.y + flickable.content-y < 0px) {
+                        flickable.content-y = -position.y;
+                    } else if (position.y + 18px + flickable.content-y > flickable.height) {
+                        flickable.content-y = max(flickable.height - position.y - 18px, flickable.height - flickable.content-height);
+                    }
+                }
+            }
+        }
+    }
+}

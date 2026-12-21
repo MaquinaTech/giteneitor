@@ -1,9 +1,9 @@
-import { Button, ListView, TextEdit } from "std-widgets.slint";
+import { Button, ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
 import {
-    Action, Actions, ChangeRow, ChangeRowKind, Changes, Commit, FileAction, FileStatus, Operation, Repo, StageState,
+    Action, Actions, ChangeRow, ChangeRowKind, Changes, Commit, FileAction, FileStatus, Focus, FocusArea, Operation, Repo, StageState,
 } from "state.slint";
-import { CountBadge, Icon, IconButton, Label, LinkButton, StatusBadge, Styles } from "widgets.slint";
+import { CountBadge, Icon, IconButton, Label, LinkButton, StatusBadge, Styles, TextArea } from "widgets.slint";
 
 component SectionHeader inherits HorizontalLayout {
     in property <ChangeRow> entry;
@@ -124,6 +124,10 @@ component ChangesList inherits FocusScope {
         if (target >= 0) { list.ensure-row-visible(target, ScrollBehavior.instant); }
     }
     property <int> target;
+    property <bool> focused: self.has-focus;
+    changed focused => { if (focused) { Focus.last = FocusArea.changes; } }
+    property <int> restored: Focus.restored;
+    changed restored => { if (Focus.last == FocusArea.changes) { self.focus(); } }
 
     key-pressed(event) => {
         if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
@@ -152,22 +156,19 @@ component ChangesList inherits FocusScope {
     ContextMenuArea {
         enabled: Changes.selected > 0;
         Menu {
-            MenuItem {
+            if Changes.one-conflict: MenuItem {
                 title: Changes.ours-exists ? @tr("Use My Version") : @tr("Accept My Deletion");
-                enabled: Changes.one-conflict;
                 activated => { Changes.run(FileAction.use-ours); }
             }
-            MenuItem {
+            if Changes.one-conflict: MenuItem {
                 title: Changes.theirs-exists ? @tr("Use Their Version") : @tr("Accept Their Deletion");
-                enabled: Changes.one-conflict;
                 activated => { Changes.run(FileAction.use-theirs); }
             }
-            MenuItem {
+            if Changes.one-conflict: MenuItem {
                 title: @tr("Mark as Resolved");
-                enabled: Changes.one-conflict;
                 activated => { Changes.run(FileAction.mark-resolved); }
             }
-            MenuSeparator { }
+            if Changes.one-conflict: MenuSeparator { }
             MenuItem {
                 title: @tr("Stage");
                 enabled: Changes.can-stage;
@@ -273,11 +274,14 @@ component CommitBox inherits VerticalLayout {
             horizontal-stretch: 1;
         }
     }
-    TextEdit {
+    TextArea {
+        property <bool> focused: self.has-focus;
+        changed focused => { if (focused) { Focus.last = FocusArea.message; } }
+        property <int> restored: Focus.restored;
+        changed restored => { if (Focus.last == FocusArea.message) { self.focus(); } }
         height: 88px;
-        placeholder-text: @tr("Commit message");
+        placeholder: @tr("Commit message");
         text <=> Commit.message;
-        font-size: Theme.font-size;
         edited => { Commit.edited(); }
         key-pressed(event) => {
             if (event.text == Key.Return && event.modifiers.control) {

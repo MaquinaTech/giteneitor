@@ -1,7 +1,7 @@
 import { Button, ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
 import { Action, Actions, Changes, Detail, Diff, DiffRow, DiffRowKind, FileAction, Repo } from "state.slint";
-import { ClipboardState } from "state.slint";
+import { ClipboardState, Focus, FocusArea } from "state.slint";
 import { Hint, Icon, Label, Pill, Spinner, StatusBadge } from "widgets.slint";
 
 // "+12 −3" and five blocks showing the proportion, as in a pull request.
@@ -15,8 +15,8 @@ component DiffStat inherits HorizontalLayout {
     accessible-role: text;
     accessible-label: @tr("{n} line added" | "{n} lines added" % additions) + ", "
         + @tr("{n} line removed" | "{n} lines removed" % deletions);
-    Label { text: "+" + root.additions; color: Theme.added; font-weight: 600; }
-    Label { text: "−" + root.deletions; color: Theme.removed; font-weight: 600; }
+    Label { text: "+" + root.additions; color: Theme.added; font-weight: 600; horizontal-stretch: 0; }
+    Label { text: "−" + root.deletions; color: Theme.removed; font-weight: 600; horizontal-stretch: 0; }
     VerticalLayout {
         alignment: center;
         HorizontalLayout {
@@ -67,7 +67,7 @@ component DiffHeader inherits HorizontalLayout {
             }
         }
     }
-    if Diff.additions + Diff.deletions > 0: DiffStat { additions: Diff.additions; deletions: Diff.deletions; }
+    if Diff.additions + Diff.deletions > 0: DiffStat { horizontal-stretch: 0; additions: Diff.additions; deletions: Diff.deletions; }
 }
 
 component CodeText inherits Text {
@@ -114,8 +114,9 @@ component DiffLine inherits Rectangle {
         }
         // Measures the text itself, so it is right for every character.
         if root.entry.selected != "" || root.entry.selects-end: Rectangle {
-            x: code.x + unselected.preferred-width;
-            width: selected.preferred-width + (root.entry.selects-end ? 6px : 0px);
+            // An empty text is not 0 wide.
+            x: code.x + (root.entry.unselected == "" ? 0px : unselected.preferred-width);
+            width: (root.entry.selected == "" ? 0px : selected.preferred-width) + (root.entry.selects-end ? 6px : 0px);
             background: Theme.text-selection;
             unselected := CodeText { visible: false; text: root.entry.unselected; }
             selected := CodeText { visible: false; text: root.entry.selected; }
@@ -163,9 +164,15 @@ component DiffLine inherits Rectangle {
 
 component DiffLines inherits FocusScope {
     property <length> row-height: (Theme.code-size / 1px * 1.5).round() * 1px;
+    property <bool> focused: self.has-focus;
+    changed focused => { if (focused) { Focus.last = FocusArea.diff; } }
+    property <int> restored: Focus.restored;
+    changed restored => { if (Focus.last == FocusArea.diff) { self.focus(); } }
     // One character of the code font, from a long text because widths are rounded.
     property <length> character: ruler.preferred-width / 50;
     property <length> gutter: (Diff.digits * character * 0.95 + 12px) * 2 + 18px;
+    // Some styles leave a margin around the lines.
+    property <length> inset: (list.width - list.visible-width) / 2;
     property <length> scroll-range: max(0px, Diff.columns * character + 24px - (self.width - gutter - 14px));
 
     ruler := CodeText { visible: false; text: "00000000000000000000000000000000000000000000000000"; }
@@ -234,8 +241,8 @@ component DiffLines inherits FocusScope {
             width: parent.width - 14px;
             height: parent.height - (root.scroll-range > 0px ? 12px : 0px);
             mouse-cursor: self.mouse-x > root.gutter ? text : default;
-            pure function line() -> int { ((self.mouse-y - list.content-y - 2px) / root.row-height).floor() }
-            pure function column() -> float { (self.mouse-x - root.gutter - 12px - Diff.scroll-x) / root.character }
+            pure function line() -> int { ((self.mouse-y - list.content-y - root.inset) / root.row-height).floor() }
+            pure function column() -> float { (self.mouse-x - root.gutter - root.inset - 10px - Diff.scroll-x) / root.character }
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
                     root.focus();

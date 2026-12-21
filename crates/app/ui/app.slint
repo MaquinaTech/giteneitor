@@ -1,6 +1,6 @@
 import { Icons, Theme } from "theme.slint";
 import { Action, Actions, Changes, Commit, Dialog, Diff, Page, Repo, Sidebar, Toasts } from "state.slint";
-import { ClipboardState } from "state.slint";
+import { ClipboardState, Focus } from "state.slint";
 import { Clipboard, Splitter } from "widgets.slint";
 import { SidebarView } from "sidebar.slint";
 import { RepositoryView } from "repository.slint";
@@ -18,7 +18,9 @@ export component MainWindow inherits Window {
 
     property <bool> about-open;
     // Commands do nothing behind a dialog.
-    property <bool> commands: Repo.selected && !Dialog.open && !about-open;
+    property <bool> covered: Dialog.open || about-open;
+    property <bool> commands: Repo.selected && !covered;
+    changed covered => { if (!covered) { Focus.restored += 1; } }
 
     title: Repo.selected ? Repo.name + " — Giteneitor" : "Giteneitor";
     min-width: 860px;

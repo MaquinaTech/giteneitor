@@ -1,6 +1,6 @@
 import { LineEdit, ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, BranchIcon, Repo, Sidebar, SidebarAction, SidebarRow, SidebarRowKind } from "state.slint";
+import { Action, Actions, BranchIcon, Focus, FocusArea, Repo, Sidebar, SidebarAction, SidebarRow, SidebarRowKind } from "state.slint";
 import { CountBadge, Icon, IconButton, Label, Spinner, Styles, SyncBadge } from "widgets.slint";
 
 component RepositoryRow inherits Rectangle {
@@ -150,6 +150,10 @@ export component SidebarView inherits Rectangle {
             }
         }
         scope := FocusScope {
+            property <bool> focused: self.has-focus;
+            changed focused => { if (focused) { Focus.last = FocusArea.sidebar; } }
+            property <int> restored: Focus.restored;
+            changed restored => { if (Focus.last == FocusArea.sidebar) { self.focus(); } }
             vertical-stretch: 1;
             key-pressed(event) => {
                 if (event.text == Key.DownArrow || event.text == Key.UpArrow) {

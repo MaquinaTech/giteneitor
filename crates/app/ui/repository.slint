@@ -220,7 +220,7 @@ component CleanView inherits Rectangle {
             }
             if Repo.can-push: Button {
                 text: Repo.publishes ? @tr("Publish Branch") : @tr("Push {}", Repo.ahead);
-                primary: true;
+                primary: Repo.behind == 0;
                 enabled: !Repo.busy;
                 clicked => { Actions.run(Action.push); }
             }

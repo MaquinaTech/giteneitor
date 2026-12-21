@@ -249,6 +249,14 @@ export global Dialog {
     callback copy-details();
 }
 
+// Where the keyboard was, to go back there when a dialog closes.
+export enum FocusArea { none, sidebar, changes, message, diff }
+
+export global Focus {
+    in-out property <FocusArea> last;
+    in-out property <int> restored;
+}
+
 // Puts text in the clipboard (see `Clipboard` in widgets.slint).
 export global ClipboardState {
     in-out property <string> text;
