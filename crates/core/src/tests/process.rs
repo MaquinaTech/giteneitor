@@ -170,7 +170,7 @@ fn git_timeout_stops_hooks() {
 ///
 /// On Windows this needs what a desktop app has: no console. It gives up the test process's own, so it runs alone (see
 /// `stopping_git_removes_its_lock_in_a_desktop_app`).
-fn check_stopping_removes_the_lock() {
+fn check_stopping_removes_the_lock() -> Duration {
     let base = temporary_folder();
     let repo = TestRepo::init(&base, "repo", "main");
     repo.write("x.txt", "x\n");
@@ -179,17 +179,20 @@ fn check_stopping_removes_the_lock() {
     repo.write("x.txt", "changed\n");
     let cancel = CancelToken::new();
     let options = RunOptions { cancel: cancel.clone(), ..Default::default() };
-    thread::scope(|scope| {
+    let elapsed = thread::scope(|scope| {
         let run = scope.spawn(|| RUNNER.run(&["commit", "-a", "-m", "x"], repo.path(), options));
         assert!(wait_until(|| repo.exists("beat")));
         assert!(repo.exists(".git/index.lock"));
         let start = Instant::now();
         cancel.cancel();
         assert!(run.join().unwrap().unwrap_err().is_cancelled());
+        let elapsed = start.elapsed();
         // Killed at once: git was not asked first. After 2 s: it ignored the request.
-        assert!(!repo.exists(".git/index.lock"), "the lock is still there after {:?}", start.elapsed());
+        assert!(!repo.exists(".git/index.lock"), "the lock is still there after {elapsed:?}");
+        elapsed
     });
     assert!(!is_beating(&repo.path().join("beat")));
+    elapsed
 }
 
 #[cfg(unix)]
@@ -205,7 +208,7 @@ fn stopping_git_removes_its_lock_in_a_desktop_app() {
     // SAFETY: plain system call.
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
     // The Ctrl+C also reaches this process: at the wrong moment, it would end it.
-    for _ in 0..20 {
-        check_stopping_removes_the_lock();
-    }
+    let fastest = (0..20).map(|_| check_stopping_removes_the_lock()).min().unwrap();
+    // Longer means that this process waited in vain for its own Ctrl+C.
+    assert!(fastest < Duration::from_secs(1), "{fastest:?}");
 }
