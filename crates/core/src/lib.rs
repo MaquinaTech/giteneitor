@@ -42,4 +42,4 @@ pub use runner::{GitOutput, GitRunner, RunOptions};
 pub use shell::{load_shell_environment, persistable};
 pub use status::{ChangeKind, ConflictKind, FileChange, HeadState, RepoStatus};
 pub use watcher::{Changes, RepoWatcher};
-pub use weburl::HostingService;
+pub use weburl::{HostingService, pull_request_url};

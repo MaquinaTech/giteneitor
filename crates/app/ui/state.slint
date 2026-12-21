@@ -1,0 +1,256 @@
+// What the app's code gives to the interface, and what the interface asks from it.
+
+export enum Action {
+    commit, commit-and-push, fetch, pull, push, fetch-all, refresh, stop,
+    stage-all, unstage-all, abort-operation, continue-operation,
+    create-pull-request, open-editor, open-terminal, show-in-files, open-web,
+    add-folder, scan, bigger-text, smaller-text, actual-size, quit,
+}
+
+export global Actions {
+    callback run(action: Action);
+}
+
+// MARK: Sidebar
+
+export enum SidebarRowKind { favorites, group, other, results, no-results, repository }
+export enum BranchIcon { none, branch, protected, detached, operation, error }
+
+export struct SidebarRow {
+    kind: SidebarRowKind,
+    // The repository's path.
+    id: string,
+    // The repository's or the group's name.
+    name: string,
+    // The group, in search results.
+    group: string,
+    // The branch, or what went wrong.
+    detail: string,
+    icon: BranchIcon,
+    ahead: int,
+    behind: int,
+    upstream-gone: bool,
+    changes: int,
+    busy: bool,
+    selected: bool,
+    favorite: bool,
+    can-pull: bool,
+}
+
+export enum SidebarAction { toggle-favorite, fetch, pull, open-editor, open-terminal, show-in-files, open-web, hide }
+
+export global Sidebar {
+    in property <[SidebarRow]> rows;
+    in-out property <string> filter;
+    in property <int> repositories;
+    in property <int> with-changes;
+    in property <bool> scanning;
+    callback filter-edited();
+    callback select(id: string);
+    // Selects the previous (-1) or next (1) repository and returns its row.
+    callback move(step: int) -> int;
+    callback run(id: string, action: SidebarAction);
+}
+
+// MARK: Repository
+
+export enum Page { empty, no-repositories, loading, error, clean, changes }
+export enum Activity {
+    none, staging, unstaging, discarding, committing, pushing, publishing, pulling, fetching, resolving, aborting,
+    continuing,
+}
+export enum Operation { none, merge, rebase, cherry-pick, revert, apply-mailbox }
+
+export global Repo {
+    in property <Page> page;
+    in property <string> name;
+    in property <string> group;
+    in property <string> error;
+    in property <Activity> activity;
+    in property <Operation> operation;
+
+    // Empty with a detached HEAD.
+    in property <string> branch;
+    in property <bool> protected;
+    in property <string> upstream;
+    in property <bool> upstream-gone;
+    in property <bool> has-commits;
+    in property <int> ahead;
+    in property <int> behind;
+
+    in property <bool> can-pull;
+    in property <bool> can-push;
+    // Pushing creates the remote branch.
+    in property <bool> publishes;
+    in property <bool> can-create-pull-request;
+    // "GitHub", or empty for other hosts.
+    in property <string> hosting;
+    in property <string> editor;
+    in property <string> terminal;
+
+    out property <bool> selected: page != Page.empty && page != Page.no-repositories;
+    out property <bool> busy: activity != Activity.none;
+}
+
+// MARK: Changes
+
+export enum ChangeRowKind { conflicts, staged, unstaged, nothing-staged, more, file }
+export enum FileStatus { modified, added, deleted, renamed, copied, type-changed, untracked, conflicted }
+export enum StageState { staged, unstaged, partial, conflicted }
+
+export struct ChangeRow {
+    kind: ChangeRowKind,
+    // The files of a section, or those that do not fit in it.
+    count: int,
+    path: string,
+    name: string,
+    folder: string,
+    // Where a renamed or copied file comes from.
+    original: string,
+    status: FileStatus,
+    state: StageState,
+    selected: bool,
+}
+
+export enum FileAction {
+    toggle, stage, unstage, discard, use-ours, use-theirs, mark-resolved, open-editor, show-in-files, copy-paths,
+}
+
+export global Changes {
+    in property <[ChangeRow]> rows;
+    in property <int> selected;
+    in property <int> conflicts;
+    in property <int> staged;
+    in property <int> unstaged;
+    in property <int> total;
+    in property <bool> can-stage;
+    in property <bool> can-unstage;
+    in property <bool> can-discard;
+    // The selection is one file with conflicts, and which sides have a version of it.
+    in property <bool> one-conflict;
+    in property <bool> ours-exists;
+    in property <bool> theirs-exists;
+    callback select(row: int, extend: bool, toggle: bool);
+    // Like `select`, but keeps a selection that already contains the row.
+    callback select-for-menu(row: int);
+    callback select-all();
+    callback toggle(row: int);
+    // Moves the selection by `step` rows and returns the new row, or -1.
+    callback move(step: int, extend: bool) -> int;
+    // Acts on the selected files.
+    callback run(action: FileAction);
+}
+
+// MARK: Commit
+
+export global Commit {
+    in-out property <string> message;
+    in property <int> first-line;
+    in property <bool> can-commit;
+    in property <bool> can-push;
+    in property <[string]> history;
+    callback edited();
+    // Goes through the recent messages; `false` if the key keeps its usual meaning.
+    callback browse(older: bool) -> bool;
+    callback recall(index: int);
+}
+
+// MARK: Diff
+
+export enum Detail {
+    nothing, several-files, nested-repository, conflict, loading, error, too-large, very-large, binary, image,
+    mode-only, renamed, copied, no-content, lines,
+}
+export enum DiffRowKind { context, added, removed, hunk, note }
+
+export struct DiffRow {
+    kind: DiffRowKind,
+    old-number: string,
+    new-number: string,
+    // The line: what is left before and after the part that changed.
+    before: string,
+    changed: string,
+    after: string,
+    // The selected text, and what precedes it.
+    unselected: string,
+    selected: string,
+    // The selection goes on in the next line.
+    selects-end: bool,
+}
+
+export global Diff {
+    in property <Detail> detail;
+    in property <string> folder;
+    in property <string> name;
+    in property <string> original;
+    in property <FileStatus> status;
+    in property <bool> staged;
+    in property <int> additions;
+    in property <int> deletions;
+    in property <string> old-mode;
+    in property <string> new-mode;
+    in property <string> error;
+    in property <string> size;
+    in property <image> image;
+
+    in property <[DiffRow]> rows;
+    in property <int> row-count;
+    // Characters in the longest line and digits in the biggest line number.
+    in property <int> columns;
+    in property <int> digits;
+    in-out property <length> scroll-x;
+    in-out property <length> scroll-y;
+
+    // Mouse selection, in lines and columns.
+    callback press(line: int, column: float, extend: bool);
+    callback drag(line: int, column: float);
+    callback select-word(line: int, column: float);
+    callback select-all();
+    // The selected text.
+    callback copied-text() -> string;
+    callback show-anyway();
+}
+
+// MARK: Messages
+
+export enum ToastStyle { success, info, warning, error }
+
+export struct ToastRow {
+    id: int,
+    style: ToastStyle,
+    message: string,
+    has-details: bool,
+    // The button's title, or empty.
+    action: string,
+}
+
+export global Toasts {
+    in property <[ToastRow]> rows;
+    callback hold(id: int, holding: bool);
+    callback close(id: int);
+    callback details(id: int);
+    callback act(id: int);
+}
+
+// A question or a text over the window.
+export global Dialog {
+    in property <bool> open;
+    in property <string> title;
+    in property <string> message;
+    // Long output, in a scrollable box.
+    in property <string> details;
+    in property <string> confirm;
+    in property <bool> destructive;
+    // An intermediate option, or empty.
+    in property <string> alternative;
+    in property <string> cancel;
+    // 0: cancel, 1: confirm, 2: the alternative.
+    callback answer(choice: int);
+    callback copy-details();
+}
+
+// Puts text in the clipboard (see `Clipboard` in widgets.slint).
+export global ClipboardState {
+    in-out property <string> text;
+    in-out property <int> version;
+}

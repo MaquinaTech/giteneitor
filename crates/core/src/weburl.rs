@@ -35,7 +35,7 @@ impl HostingService {
 }
 
 /// Address to open a pull request for `branch` on the repository at `web`; `None` on unknown hosts.
-pub(crate) fn pull_request_url(web: &str, branch: &str) -> Option<String> {
+pub fn pull_request_url(web: &str, branch: &str) -> Option<String> {
     let branch = percent_encoded(branch, "-._~!$'()*,;:@/?");
     Some(match HostingService::from_web_url(web)? {
         HostingService::Bitbucket => format!("{web}/pull-requests/new?source={branch}&t=1"),

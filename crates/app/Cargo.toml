@@ -1,0 +1,28 @@
+[package]
+name = "giteneitor"
+description = "A featherweight Git client built for the age of coding agents"
+version = "0.1.0"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+giteneitor-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# "unstable" only means that a minor version may change it: hence the exact minor version.
+slint = { version = "~1.19", features = ["raw-window-handle-06", "unstable-winit-030"] }
+sys-locale = "0.3"
+
+[target.'cfg(any(target_os = "macos", windows))'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
+[target.'cfg(not(any(target_os = "macos", windows)))'.dependencies]
+rfd = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+slint-build = "~1.19"

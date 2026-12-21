@@ -1,0 +1,395 @@
+import { Button, ListView, TextEdit } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import {
+    Action, Actions, ChangeRow, ChangeRowKind, Changes, Commit, FileAction, FileStatus, Operation, Repo, StageState,
+} from "state.slint";
+import { CountBadge, Icon, IconButton, Label, LinkButton, StatusBadge, Styles } from "widgets.slint";
+
+component SectionHeader inherits HorizontalLayout {
+    in property <ChangeRow> entry;
+    property <string> title: entry.kind == ChangeRowKind.conflicts ? @tr("Conflicts")
+        : entry.kind == ChangeRowKind.staged ? @tr("Staged for Commit") : @tr("Unstaged");
+    property <color> tint: entry.count == 0 ? Theme.secondary : entry.kind == ChangeRowKind.conflicts ? Theme.conflict
+        : entry.kind == ChangeRowKind.staged ? Theme.added : Theme.modified;
+    padding-left: 14px;
+    padding-right: 14px;
+    padding-top: 6px;
+    spacing: 7px;
+    accessible-role: text;
+    accessible-label: title + ", " + @tr("{n} file" | "{n} files" % entry.count);
+
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            source: root.entry.kind == ChangeRowKind.conflicts ? Icons.warning
+                : root.entry.kind == ChangeRowKind.unstaged ? Icons.circle-dashed
+                : root.entry.count == 0 ? Icons.circle : Icons.check-circle;
+            size: 12px;
+            tint: root.tint;
+        }
+    }
+    Label { text: root.title; font-size: 12px; font-weight: 700; }
+    VerticalLayout {
+        alignment: center;
+        CountBadge {
+            count: root.entry.count;
+            tint: root.entry.kind == ChangeRowKind.unstaged ? Theme.secondary : root.tint;
+        }
+    }
+    Rectangle { horizontal-stretch: 1; }
+    if entry.count > 0 && entry.kind != ChangeRowKind.conflicts: LinkButton {
+        text: root.entry.kind == ChangeRowKind.staged ? @tr("Unstage All") : @tr("Stage All");
+        clicked => { Actions.run(root.entry.kind == ChangeRowKind.staged ? Action.unstage-all : Action.stage-all); }
+    }
+}
+
+component FileRow inherits Rectangle {
+    in property <ChangeRow> entry;
+    callback pressed(extend: bool, toggle: bool);
+    callback menu-requested;
+    callback toggled;
+
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: entry.selected;
+    accessible-label: entry.path + ", " + Styles.status-name(entry.status) + ", " + stage.accessible-label;
+    accessible-action-default => { root.pressed(false, false); }
+
+    area := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                root.pressed(event.modifiers.shift, event.modifiers.control);
+            }
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
+                root.menu-requested();
+            }
+        }
+        double-clicked => { root.toggled(); }
+    }
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        y: 1px;
+        height: parent.height - 2px;
+        border-radius: 8px;
+        background: root.entry.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 8px;
+            // Staging checkbox: ✓ if it goes into the commit, ○ if not, half circle if only part of it.
+            stage := Rectangle {
+                width: 18px;
+                accessible-role: checkbox;
+                accessible-checked: root.entry.state == StageState.staged;
+                accessible-label: root.entry.state == StageState.staged ? @tr("Staged")
+                    : root.entry.state == StageState.partial ? @tr("Partially staged") : @tr("Unstaged");
+                accessible-action-default => { root.toggled(); }
+                if root.entry.state != StageState.conflicted: Icon {
+                    source: root.entry.state == StageState.staged ? Icons.check-circle
+                        : root.entry.state == StageState.partial ? Icons.circle-half
+                        : box.has-hover ? Icons.plus-circle : Icons.circle;
+                    size: 16px;
+                    tint: root.entry.state == StageState.staged ? Theme.added
+                        : root.entry.state == StageState.partial ? Theme.modified
+                        : box.has-hover ? Theme.accent : Theme.tertiary;
+                }
+                box := TouchArea {
+                    enabled: root.entry.state != StageState.conflicted;
+                    clicked => { root.toggled(); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                StatusBadge { status: root.entry.status; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 1px;
+                horizontal-stretch: 1;
+                Label { text: root.entry.name; }
+                if root.entry.original != "" || root.entry.folder != "": Label {
+                    text: root.entry.original != "" ? @tr("from {}", root.entry.original) : root.entry.folder;
+                    color: Theme.secondary;
+                    font-size: Theme.small;
+                }
+            }
+        }
+    }
+}
+
+component ChangesList inherits FocusScope {
+    function move(step: int, extend: bool) {
+        target = Changes.move(step, extend);
+        if (target >= 0) { list.ensure-row-visible(target, ScrollBehavior.instant); }
+    }
+    property <int> target;
+
+    key-pressed(event) => {
+        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            root.move(event.text == Key.DownArrow ? 1 : -1, event.modifiers.shift);
+            return accept;
+        }
+        if (event.text == " ") {
+            Changes.run(FileAction.toggle);
+            return accept;
+        }
+        if (event.text == "a" && event.modifiers.control && !event.modifiers.shift) {
+            Changes.select-all();
+            return accept;
+        }
+        if (event.text == "c" && event.modifiers.control) {
+            Changes.run(FileAction.copy-paths);
+            return accept;
+        }
+        if (event.text == Key.Delete || event.text == Key.Backspace) {
+            if (Changes.can-discard) { Changes.run(FileAction.discard); }
+            return accept;
+        }
+        reject
+    }
+
+    ContextMenuArea {
+        enabled: Changes.selected > 0;
+        Menu {
+            MenuItem {
+                title: Changes.ours-exists ? @tr("Use My Version") : @tr("Accept My Deletion");
+                enabled: Changes.one-conflict;
+                activated => { Changes.run(FileAction.use-ours); }
+            }
+            MenuItem {
+                title: Changes.theirs-exists ? @tr("Use Their Version") : @tr("Accept Their Deletion");
+                enabled: Changes.one-conflict;
+                activated => { Changes.run(FileAction.use-theirs); }
+            }
+            MenuItem {
+                title: @tr("Mark as Resolved");
+                enabled: Changes.one-conflict;
+                activated => { Changes.run(FileAction.mark-resolved); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Stage");
+                enabled: Changes.can-stage;
+                activated => { Changes.run(FileAction.stage); }
+            }
+            MenuItem {
+                title: @tr("Unstage");
+                enabled: Changes.can-unstage;
+                activated => { Changes.run(FileAction.unstage); }
+            }
+            MenuItem {
+                title: @tr("Discard Changes…");
+                enabled: Changes.can-discard;
+                activated => { Changes.run(FileAction.discard); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open in {}", Repo.editor);
+                activated => { Changes.run(FileAction.open-editor); }
+            }
+            MenuItem {
+                title: @tr("Show in Folder");
+                activated => { Changes.run(FileAction.show-in-files); }
+            }
+            MenuItem {
+                title: Changes.selected > 1 ? @tr("Copy Paths") : @tr("Copy Path");
+                activated => { Changes.run(FileAction.copy-paths); }
+            }
+        }
+        list := ListView {
+            for row[index] in Changes.rows: Rectangle {
+                height: row.kind == ChangeRowKind.file ? 42px : row.kind == ChangeRowKind.nothing-staged ? 44px : 34px;
+                if row.kind == ChangeRowKind.file: FileRow {
+                    entry: row;
+                    pressed(extend, toggle) => {
+                        root.focus();
+                        Changes.select(index, extend, toggle);
+                    }
+                    menu-requested => {
+                        root.focus();
+                        Changes.select-for-menu(index);
+                    }
+                    toggled => { Changes.toggle(index); }
+                }
+                if row.kind == ChangeRowKind.conflicts || row.kind == ChangeRowKind.staged
+                    || row.kind == ChangeRowKind.unstaged: SectionHeader { entry: row; }
+                // Makes clear what the commit will include.
+                if row.kind == ChangeRowKind.nothing-staged: HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 14px;
+                    Text {
+                        text: Changes.conflicts > 0 ? @tr("Nothing staged. Resolve the conflicts to continue.")
+                            : @tr("Nothing staged: the commit will include every change. Check ○ to pick files.");
+                        wrap: word-wrap;
+                        overflow: elide;
+                        color: Theme.secondary;
+                        font-size: Theme.small;
+                        vertical-alignment: center;
+                    }
+                }
+                if row.kind == ChangeRowKind.more: Label {
+                    x: 16px;
+                    text: @tr("And {n} more file" | "And {n} more files" % row.count);
+                    color: Theme.secondary;
+                    font-size: Theme.small;
+                }
+            }
+        }
+    }
+}
+
+component CommitBox inherits VerticalLayout {
+    property <string> blocked: Changes.conflicts > 0
+        ? @tr("Resolve {n} conflicted file before committing" | "Resolve {n} conflicted files before committing" % Changes.conflicts)
+        : Repo.operation != Operation.none && Repo.operation != Operation.merge
+            ? @tr("Finish or abort the operation in progress to commit") : "";
+    property <string> scope: blocked != "" ? blocked
+        : Changes.staged == 0
+            ? @tr("Every change goes in: {n} file" | "Every change goes in: {n} files" % Changes.total)
+            : @tr("{n} staged file goes in" | "{n} staged files go in" % Changes.staged)
+                + (Changes.unstaged == 0 ? ""
+                    : " · " + @tr("{n} unstaged file stays out" | "{n} unstaged files stay out" % Changes.unstaged));
+    padding: 12px;
+    spacing: 8px;
+
+    // What the commit will contain, so there are no surprises.
+    HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            padding-top: 1px;
+            alignment: start;
+            Icon {
+                source: root.blocked != "" ? Icons.warning : Changes.staged == 0 ? Icons.tray : Icons.check-circle;
+                size: 12px;
+                tint: root.blocked != "" ? Theme.conflict : Changes.staged == 0 ? Theme.modified : Theme.added;
+            }
+        }
+        Text {
+            text: root.scope;
+            wrap: word-wrap;
+            color: Theme.secondary;
+            font-size: Theme.small;
+            horizontal-stretch: 1;
+        }
+    }
+    TextEdit {
+        height: 88px;
+        placeholder-text: @tr("Commit message");
+        text <=> Commit.message;
+        font-size: Theme.font-size;
+        edited => { Commit.edited(); }
+        key-pressed(event) => {
+            if (event.text == Key.Return && event.modifiers.control) {
+                Actions.run(event.modifiers.shift ? Action.commit-and-push : Action.commit);
+                return accept;
+            }
+            if ((event.text == Key.UpArrow || event.text == Key.DownArrow) && !event.modifiers.shift) {
+                return Commit.browse(event.text == Key.UpArrow) ? accept : reject;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            history := ContextMenuArea {
+                enabled: Commit.history.length > 0;
+                width: 28px;
+                height: 28px;
+                Menu {
+                    for message[index] in Commit.history: MenuItem {
+                        title: message;
+                        activated => { Commit.recall(index); }
+                    }
+                }
+                IconButton {
+                    icon: Icons.clock;
+                    label: @tr("Recent messages (↑ in the empty field)");
+                    enabled: Commit.history.length > 0;
+                    tint: Theme.secondary;
+                    clicked => { history.show({ x: 0px, y: 0px }); }
+                }
+            }
+        }
+        if Commit.first-line > 0: Label {
+            text: Commit.first-line;
+            color: Commit.first-line > 72 ? Theme.modified : Theme.tertiary;
+            font-size: Theme.small;
+            accessible-role: text;
+            accessible-label: @tr("Length of the first line") + ": " + Commit.first-line;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: Changes.staged > 0 ? @tr("Commit ({})", Changes.staged) : Changes.total > 0 ? @tr("Commit All") : @tr("Commit");
+            enabled: Commit.can-commit;
+            clicked => { Actions.run(Action.commit); }
+        }
+        Button {
+            text: @tr("Commit and Push");
+            primary: Commit.can-push;
+            enabled: Commit.can-push;
+            clicked => { Actions.run(Action.commit-and-push); }
+        }
+    }
+}
+
+// Merge, rebase, cherry-pick… in progress: what is left and how to continue or abort.
+export component OperationBanner inherits Rectangle {
+    property <bool> pending: Changes.conflicts > 0;
+    property <color> tint: pending ? Theme.conflict : Theme.added;
+    background: tint.with-alpha(0.1);
+    VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 9px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: root.pending ? Icons.warning : Icons.check-circle; size: 18px; tint: root.tint; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 1px;
+                Label {
+                    font-weight: 600;
+                    text: Repo.operation == Operation.rebase ? @tr("Rebase in Progress")
+                        : Repo.operation == Operation.cherry-pick ? @tr("Cherry-Pick in Progress")
+                        : Repo.operation == Operation.revert ? @tr("Revert in Progress")
+                        : Repo.operation == Operation.apply-mailbox ? @tr("Applying Patches (git am)")
+                        : @tr("Merge in Progress");
+                }
+                Label {
+                    text: root.pending
+                        ? @tr("{n} conflict to resolve" | "{n} conflicts to resolve" % Changes.conflicts)
+                        : @tr("Conflicts resolved");
+                    color: Theme.secondary;
+                    font-size: Theme.small;
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button { text: @tr("Abort…"); clicked => { Actions.run(Action.abort-operation); } }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: Repo.operation == Operation.rebase ? @tr("Continue Rebase")
+                    : Repo.operation == Operation.cherry-pick ? @tr("Continue Cherry-Pick")
+                    : Repo.operation == Operation.revert ? @tr("Continue Revert")
+                    : Repo.operation == Operation.apply-mailbox ? @tr("Continue") : @tr("Complete Merge");
+                primary: self.enabled;
+                enabled: !root.pending && !Repo.busy;
+                clicked => { Actions.run(Action.continue-operation); }
+            }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+export component ChangesColumn inherits VerticalLayout {
+    if Repo.operation != Operation.none: OperationBanner { vertical-stretch: 0; }
+    ChangesList { vertical-stretch: 1; }
+    Rectangle { height: 1px; background: Theme.border; }
+    CommitBox { vertical-stretch: 0; }
+}

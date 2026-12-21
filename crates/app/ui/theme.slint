@@ -1,0 +1,80 @@
+import { Palette } from "std-widgets.slint";
+
+// Every color and size of the app. The state colors work as text on the window background in both appearances
+// (contrast of at least 4.5:1).
+export global Theme {
+    // The system's appearance, unless the app's code chooses one.
+    in-out property <ColorScheme> scheme <=> Palette.color-scheme;
+    out property <bool> dark: scheme == ColorScheme.dark;
+
+    out property <color> background: dark ? #1e1f20 : #ffffff;
+    out property <color> sidebar: dark ? #27292b : #f2f3f5;
+    out property <color> raised: dark ? #313335 : #ffffff;
+    out property <color> border: dark ? #3b3d40 : #dadde0;
+    out property <color> text: dark ? #e8eaec : #1f2328;
+    out property <color> secondary: dark ? #a3a8ae : #59636e;
+    out property <color> tertiary: dark ? #7d838a : #818b98;
+    out property <color> hover: dark ? #ffffff0f : #0000000a;
+    out property <color> selection: dark ? #ffffff24 : #00000017;
+    out property <color> accent: dark ? #58a6ff : #0969da;
+    out property <color> text-selection: dark ? #3f6ea8 : #b3d4fd;
+
+    // Git states, used the same way on every screen.
+    out property <color> added: dark ? #3fb950 : #1a7f37;
+    out property <color> removed: dark ? #ff6b62 : #cf222e;
+    out property <color> modified: dark ? #d8a232 : #9a6700;
+    out property <color> renamed: dark ? #58a6ff : #0969da;
+    out property <color> conflict: dark ? #ea75b0 : #bf3989;
+    out property <color> ahead: dark ? #58a6ff : #0969da;
+    out property <color> behind: dark ? #b48cfa : #8250df;
+
+    // Diff lines: a light wash for the line, a stronger one for the gutter and the changed words.
+    out property <color> added-line: dark ? #20342a : #e6ffec;
+    out property <color> added-gutter: dark ? #274a33 : #ccffd8;
+    out property <color> added-word: dark ? #2b6a3b : #abf2bc;
+    out property <color> removed-line: dark ? #38262a : #ffebe9;
+    out property <color> removed-gutter: dark ? #5a2e31 : #ffd7d5;
+    out property <color> removed-word: dark ? #83393a : #ffc1ba;
+    out property <color> hunk-line: dark ? #212c3a : #ddf4ff;
+
+    out property <length> font-size: 13px;
+    out property <length> small: 11px;
+    in property <string> code-font: "Menlo";
+    in property <length> code-size: 12px;
+}
+
+export global Icons {
+    out property <image> branch: @image-url("icons/branch.svg");
+    out property <image> merge: @image-url("icons/merge.svg");
+    out property <image> detached: @image-url("icons/detached.svg");
+    out property <image> lock: @image-url("icons/lock.svg");
+    out property <image> cloud: @image-url("icons/cloud.svg");
+    out property <image> cloud-off: @image-url("icons/cloud-off.svg");
+    out property <image> arrow-up: @image-url("icons/arrow-up.svg");
+    out property <image> arrow-down: @image-url("icons/arrow-down.svg");
+    out property <image> arrows: @image-url("icons/arrows.svg");
+    out property <image> refresh: @image-url("icons/refresh.svg");
+    out property <image> sync: @image-url("icons/sync.svg");
+    out property <image> stop: @image-url("icons/stop.svg");
+    out property <image> circle: @image-url("icons/circle.svg");
+    out property <image> circle-dashed: @image-url("icons/circle-dashed.svg");
+    out property <image> circle-half: @image-url("icons/circle-half.svg");
+    out property <image> check-circle: @image-url("icons/check-circle.svg");
+    out property <image> plus-circle: @image-url("icons/plus-circle.svg");
+    out property <image> check: @image-url("icons/check.svg");
+    out property <image> close: @image-url("icons/close.svg");
+    out property <image> warning: @image-url("icons/warning.svg");
+    out property <image> info: @image-url("icons/info.svg");
+    out property <image> error: @image-url("icons/error.svg");
+    out property <image> more: @image-url("icons/more.svg");
+    out property <image> clock: @image-url("icons/clock.svg");
+    out property <image> search: @image-url("icons/search.svg");
+    out property <image> folder: @image-url("icons/folder.svg");
+    out property <image> folder-add: @image-url("icons/folder-add.svg");
+    out property <image> file: @image-url("icons/file.svg");
+    out property <image> files: @image-url("icons/files.svg");
+    out property <image> pull-request: @image-url("icons/pull-request.svg");
+    out property <image> tray: @image-url("icons/tray.svg");
+    out property <image> sparkles: @image-url("icons/sparkles.svg");
+    out property <image> equal: @image-url("icons/equal.svg");
+}

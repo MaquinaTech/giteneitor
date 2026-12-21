@@ -1,0 +1,200 @@
+import { AboutSlint, Button, ScrollView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { Dialog, ToastRow, ToastStyle, Toasts } from "state.slint";
+import { Icon, IconButton, Label, LinkButton } from "widgets.slint";
+
+component Toast inherits Rectangle {
+    in property <ToastRow> toast;
+    border-radius: 12px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.border;
+    accessible-role: text;
+    accessible-label: toast.message;
+    area := TouchArea {
+        property <bool> over: self.has-hover;
+        changed over => { Toasts.hold(root.toast.id, self.over); }
+    }
+    HorizontalLayout {
+        padding: 9px;
+        padding-left: 14px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                size: 17px;
+                source: root.toast.style == ToastStyle.success ? Icons.check-circle
+                    : root.toast.style == ToastStyle.info ? Icons.info
+                    : root.toast.style == ToastStyle.warning ? Icons.warning : Icons.error;
+                tint: root.toast.style == ToastStyle.success ? Theme.added
+                    : root.toast.style == ToastStyle.info ? Theme.accent
+                    : root.toast.style == ToastStyle.warning ? Theme.modified : Theme.removed;
+            }
+        }
+        Text {
+            text: root.toast.message;
+            color: Theme.text;
+            font-size: Theme.font-size;
+            wrap: word-wrap;
+            max-width: 380px;
+            vertical-alignment: center;
+        }
+        if root.toast.has-details: LinkButton {
+            text: @tr("Details");
+            clicked => { Toasts.details(root.toast.id); }
+        }
+        if root.toast.action != "": Button {
+            text: root.toast.action;
+            clicked => { Toasts.act(root.toast.id); }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.close;
+                icon-size: 11px;
+                tint: Theme.secondary;
+                label: @tr("Close");
+                clicked => { Toasts.close(root.toast.id); }
+            }
+        }
+    }
+}
+
+// Short messages over the top of the window.
+export component ToastsOverlay inherits VerticalLayout {
+    spacing: 8px;
+    for toast in Toasts.rows: HorizontalLayout {
+        alignment: center;
+        Toast { toast: toast; }
+    }
+}
+
+component Backdrop inherits Rectangle {
+    callback escaped;
+    callback confirmed;
+    background: #00000066;
+    // Nothing behind it can be used.
+    TouchArea { scroll-event => { accept } }
+    scope := FocusScope {
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Escape) { root.escaped(); }
+            if (event.text == Key.Return) { root.confirmed(); }
+            accept
+        }
+        @children
+    }
+}
+
+component Card inherits Rectangle {
+    border-radius: 14px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.border;
+}
+
+component DestructiveButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    border-radius: 6px;
+    background: area.pressed ? #a81b25 : area.has-hover ? #d73540 : #cf222e;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Label { text: root.text; color: #ffffff; font-weight: 600; }
+    }
+}
+
+export component DialogOverlay inherits Backdrop {
+    escaped => { Dialog.answer(0); }
+    confirmed => { Dialog.answer(Dialog.confirm == "" ? 0 : 1); }
+    accessible-role: groupbox;
+    accessible-label: Dialog.title;
+
+    Card {
+        width: min(Dialog.details == "" ? 430px : 660px, root.width - 40px);
+        height: Dialog.details == "" ? content.preferred-height : min(460px, root.height - 40px);
+        content := VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text {
+                text: Dialog.title;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 700;
+                wrap: word-wrap;
+            }
+            if Dialog.message != "": Text {
+                text: Dialog.message;
+                color: Theme.secondary;
+                font-size: Theme.font-size;
+                wrap: word-wrap;
+            }
+            if Dialog.details != "": Rectangle {
+                vertical-stretch: 1;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.background;
+                clip: true;
+                scroll := ScrollView {
+                    content-width: self.visible-width;
+                    content-height: output.height;
+                    output := TextInput {
+                        x: 10px;
+                        y: 0px;
+                        width: scroll.visible-width - 20px;
+                        height: self.preferred-height + 20px;
+                        text: Dialog.details;
+                        read-only: true;
+                        single-line: false;
+                        wrap: char-wrap;
+                        font-family: Theme.code-font;
+                        font-size: 12px;
+                        color: Theme.text;
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                padding-top: 4px;
+                if Dialog.details != "": Button { text: @tr("Copy"); clicked => { Dialog.copy-details(); } }
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: Dialog.cancel; clicked => { Dialog.answer(0); } }
+                if Dialog.alternative != "": Button { text: Dialog.alternative; clicked => { Dialog.answer(2); } }
+                if Dialog.confirm != "" && Dialog.destructive: DestructiveButton {
+                    text: Dialog.confirm;
+                    clicked => { Dialog.answer(1); }
+                }
+                if Dialog.confirm != "" && !Dialog.destructive: Button {
+                    text: Dialog.confirm;
+                    primary: true;
+                    clicked => { Dialog.answer(1); }
+                }
+            }
+        }
+    }
+}
+
+export component AboutOverlay inherits Backdrop {
+    in property <string> version;
+    Card {
+        width: 340px;
+        height: about.preferred-height;
+        about := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            Text { text: "Giteneitor"; color: Theme.text; font-size: 20px; font-weight: 700; horizontal-alignment: center; }
+            Text { text: root.version; color: Theme.secondary; font-size: Theme.font-size; horizontal-alignment: center; }
+            Rectangle { height: 90px; AboutSlint { } }
+            HorizontalLayout {
+                alignment: center;
+                Button { text: @tr("Close"); clicked => { root.escaped(); } }
+            }
+        }
+    }
+}

@@ -1,0 +1,293 @@
+import { Palette } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { BranchIcon, ClipboardState, FileStatus } from "state.slint";
+
+export component Icon inherits Image {
+    in property <length> size: 14px;
+    in property <brush> tint: Theme.secondary;
+    width: size;
+    height: size;
+    colorize: tint;
+}
+
+// A text that is cut with "…" instead of making its container wider.
+export component Label inherits Text {
+    overflow: elide;
+    color: Theme.text;
+    font-size: Theme.font-size;
+    vertical-alignment: center;
+    min-width: 0px;
+}
+
+export component Spinner inherits Rectangle {
+    in property <length> size: 14px;
+    width: size;
+    height: size;
+    Icon {
+        source: Icons.refresh;
+        size: root.size;
+        transform-rotation: 360deg * mod(animation-tick() / 1s, 1);
+    }
+}
+
+// A button that is only an icon, with an optional text next to it ("↑ 2").
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <length> icon-size: 15px;
+    in property <brush> tint: Theme.text;
+    callback clicked;
+
+    height: 28px;
+    min-width: 28px;
+    horizontal-stretch: 0;
+    border-radius: 7px;
+    background: enabled && area.has-hover ? (area.pressed ? Theme.selection : Theme.hover) : transparent;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    opacity: enabled ? 1 : 0.38;
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.clicked(); }
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: root.text == "" ? 7px : 9px;
+        spacing: 5px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: root.icon-size; tint: root.tint; }
+        }
+        if root.text != "": Label { text: root.text; color: root.tint; font-weight: 500; }
+    }
+    Tooltip { text: @markdown("\{root.label}"); }
+}
+
+// A small text that acts as a button.
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    horizontal-stretch: 0;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Label { text: root.text; color: Theme.accent; font-size: Theme.small; font-weight: 600; }
+}
+
+// A number in a capsule: changed files, files in a section.
+export component CountBadge inherits Rectangle {
+    in property <int> count;
+    in property <color> tint: Theme.secondary;
+    height: 16px;
+    min-width: 18px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    background: tint.with-alpha(0.16);
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 6px;
+        alignment: center;
+        Text {
+            text: root.count;
+            color: root.tint;
+            font-size: 10px;
+            font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SyncCount inherits HorizontalLayout {
+    in property <image> icon;
+    in property <int> count;
+    in property <color> tint;
+    in property <length> font-size;
+    spacing: 1px;
+    VerticalLayout {
+        alignment: center;
+        Icon { source: root.icon; size: root.font-size; tint: root.tint; }
+    }
+    Text {
+        text: root.count;
+        color: root.tint;
+        font-size: root.font-size;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// Commits to pull (↓) and to push (↑), and a deleted remote branch.
+export component SyncBadge inherits HorizontalLayout {
+    in property <int> ahead;
+    in property <int> behind;
+    in property <bool> upstream-gone;
+    in property <length> font-size: 10px;
+    spacing: 5px;
+    horizontal-stretch: 0;
+
+    if upstream-gone: VerticalLayout {
+        alignment: center;
+        Icon { source: Icons.cloud-off; size: root.font-size + 3px; tint: Theme.modified; }
+    }
+    if behind > 0: SyncCount { icon: Icons.arrow-down; count: root.behind; tint: Theme.behind; font-size: root.font-size; }
+    if ahead > 0: SyncCount { icon: Icons.arrow-up; count: root.ahead; tint: Theme.ahead; font-size: root.font-size; }
+}
+
+export global Styles {
+    pure public function branch-icon(icon: BranchIcon) -> image {
+        icon == BranchIcon.error ? Icons.warning : icon == BranchIcon.operation ? Icons.merge
+            : icon == BranchIcon.protected ? Icons.lock : icon == BranchIcon.detached ? Icons.detached : Icons.branch
+    }
+    pure public function status-color(status: FileStatus) -> color {
+        status == FileStatus.added || status == FileStatus.untracked ? Theme.added
+            : status == FileStatus.deleted ? Theme.removed
+            : status == FileStatus.renamed || status == FileStatus.copied ? Theme.renamed
+            : status == FileStatus.conflicted ? Theme.conflict : Theme.modified
+    }
+    pure public function status-letter(status: FileStatus) -> string {
+        status == FileStatus.added ? "A" : status == FileStatus.untracked ? "U" : status == FileStatus.deleted ? "D"
+            : status == FileStatus.renamed ? "R" : status == FileStatus.copied ? "C"
+            : status == FileStatus.type-changed ? "T" : status == FileStatus.conflicted ? "!" : "M"
+    }
+    pure public function status-name(status: FileStatus) -> string {
+        status == FileStatus.added ? @tr("Added") : status == FileStatus.untracked ? @tr("New")
+            : status == FileStatus.deleted ? @tr("Deleted") : status == FileStatus.renamed ? @tr("Renamed")
+            : status == FileStatus.copied ? @tr("Copied") : status == FileStatus.type-changed ? @tr("Type changed")
+            : status == FileStatus.conflicted ? @tr("Conflicted") : @tr("Modified")
+    }
+}
+
+// The change's letter (M, A, D, R…) in its color.
+export component StatusBadge inherits Rectangle {
+    in property <FileStatus> status;
+    property <color> tint: Styles.status-color(status);
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: tint.with-alpha(0.16);
+    Text { text: Styles.status-letter(root.status); color: root.tint; font-size: 10px; font-weight: 800; }
+}
+
+// A rounded label with an icon: a state, a branch.
+export component Pill inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <color> tint: Theme.secondary;
+    in property <length> font-size: Theme.small;
+    height: font-size + 11px;
+    border-radius: self.height / 2;
+    horizontal-stretch: 0;
+    background: tint.with-alpha(0.13);
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 9px;
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: root.font-size; tint: root.tint; }
+        }
+        Label { text: root.text; color: root.tint; font-size: root.font-size; font-weight: 600; max-width: 260px; }
+    }
+}
+
+// An icon, a title, an explanation and maybe buttons, in the middle of an empty area.
+export component Hint inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> message;
+    in property <color> tint: Theme.tertiary;
+    VerticalLayout {
+        // The position keeps the text from deciding the size of what is around it.
+        x: 0px;
+        y: 0px;
+        alignment: center;
+        padding: 24px;
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: root.icon; size: 34px; tint: root.tint; }
+        }
+        Text {
+            text: root.title;
+            color: Theme.text;
+            font-size: 16px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.message != "": Text {
+            text: root.message;
+            color: Theme.secondary;
+            font-size: Theme.font-size;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            padding-top: 6px;
+            @children
+        }
+    }
+}
+
+// A line between two columns that can be dragged to resize the first one.
+export component Splitter inherits Rectangle {
+    in-out property <length> size;
+    in property <length> minimum;
+    in property <length> maximum;
+    callback resized;
+    property <length> start;
+    width: 1px;
+    horizontal-stretch: 0;
+    background: Theme.border;
+    TouchArea {
+        x: -4px;
+        width: 9px;
+        mouse-cursor: ew-resize;
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.start = self.mouse-x; }
+            if (event.kind == PointerEventKind.up) { root.resized(); }
+        }
+        moved => { root.size = (root.size + self.mouse-x - root.start).clamp(root.minimum, root.maximum); }
+    }
+}
+
+// Copies what the app's code puts in `ClipboardState`.
+export component Clipboard inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    clip: true;
+    property <int> version: ClipboardState.version;
+    changed version => {
+        input.text = ClipboardState.text;
+        input.select-all();
+        input.copy();
+        input.text = "";
+    }
+    input := TextInput { single-line: false; }
+}

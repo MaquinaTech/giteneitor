@@ -1,0 +1,180 @@
+import { Icons, Theme } from "theme.slint";
+import { Action, Actions, Changes, Commit, Dialog, Diff, Page, Repo, Sidebar, Toasts } from "state.slint";
+import { ClipboardState } from "state.slint";
+import { Clipboard, Splitter } from "widgets.slint";
+import { SidebarView } from "sidebar.slint";
+import { RepositoryView } from "repository.slint";
+import { AboutOverlay, DialogOverlay, ToastsOverlay } from "overlays.slint";
+import { Strings } from "strings.slint";
+
+export { Actions, Changes, ClipboardState, Commit, Dialog, Diff, Repo, Sidebar, Strings, Theme, Toasts }
+
+export component MainWindow inherits Window {
+    in-out property <length> sidebar-width: 270px;
+    in-out property <length> column-width: 340px;
+    in property <string> version;
+    // The panels' sizes changed and are worth remembering.
+    callback resized;
+
+    property <bool> about-open;
+    // Commands do nothing behind a dialog.
+    property <bool> commands: Repo.selected && !Dialog.open && !about-open;
+
+    title: Repo.selected ? Repo.name + " — Giteneitor" : "Giteneitor";
+    min-width: 860px;
+    min-height: 480px;
+    preferred-width: 1240px;
+    preferred-height: 800px;
+    background: Theme.background;
+    default-font-size: Theme.font-size;
+
+    MenuBar {
+        Menu {
+            title: @tr("File");
+            MenuItem {
+                title: @tr("Add Folder…");
+                shortcut: @keys(Control + O);
+                activated => { Actions.run(Action.add-folder); }
+            }
+            MenuItem { title: @tr("Look for Repositories Again"); activated => { Actions.run(Action.scan); } }
+            MenuItem { title: @tr("Fetch All"); activated => { Actions.run(Action.fetch-all); } }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Quit Giteneitor");
+                role: quit;
+                shortcut: @keys(Control + Q);
+                activated => { Actions.run(Action.quit); }
+            }
+        }
+        Menu {
+            title: @tr("Repository");
+            MenuItem {
+                title: @tr("Commit");
+                shortcut: @keys(Control + Return);
+                enabled: root.commands && Commit.can-commit;
+                activated => { Actions.run(Action.commit); }
+            }
+            MenuItem {
+                title: @tr("Commit and Push");
+                shortcut: @keys(Control + Shift + Return);
+                enabled: root.commands && Commit.can-push;
+                activated => { Actions.run(Action.commit-and-push); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Pull");
+                shortcut: @keys(Control + Shift + L);
+                enabled: root.commands && Repo.can-pull && !Repo.busy;
+                activated => { Actions.run(Action.pull); }
+            }
+            MenuItem {
+                title: @tr("Push");
+                shortcut: @keys(Control + Shift + P);
+                enabled: root.commands && Repo.can-push && !Repo.busy;
+                activated => { Actions.run(Action.push); }
+            }
+            MenuItem {
+                title: @tr("Fetch");
+                shortcut: @keys(Control + Alt + F);
+                enabled: root.commands && !Repo.busy;
+                activated => { Actions.run(Action.fetch); }
+            }
+            MenuItem {
+                title: @tr("Create Pull Request");
+                enabled: root.commands && Repo.can-create-pull-request;
+                activated => { Actions.run(Action.create-pull-request); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Stage All");
+                shortcut: @keys(Control + Shift + A);
+                enabled: root.commands && Changes.unstaged > 0;
+                activated => { Actions.run(Action.stage-all); }
+            }
+            MenuItem {
+                title: @tr("Refresh");
+                shortcut: @keys(Control + R);
+                activated => { Actions.run(Action.refresh); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open in {}", Repo.editor);
+                shortcut: @keys(Control + Shift + E);
+                enabled: root.commands;
+                activated => { Actions.run(Action.open-editor); }
+            }
+            MenuItem {
+                title: @tr("Open in {}", Repo.terminal);
+                shortcut: @keys(Control + Shift + T);
+                enabled: root.commands;
+                activated => { Actions.run(Action.open-terminal); }
+            }
+            MenuItem {
+                title: @tr("Show in Folder");
+                shortcut: @keys(Control + Shift + R);
+                enabled: root.commands;
+                activated => { Actions.run(Action.show-in-files); }
+            }
+            MenuItem {
+                title: Repo.hosting == "" ? @tr("Open in Browser") : @tr("Open on {}", Repo.hosting);
+                shortcut: @keys(Control + Shift + O);
+                enabled: root.commands;
+                activated => { Actions.run(Action.open-web); }
+            }
+        }
+        Menu {
+            title: @tr("View");
+            MenuItem {
+                title: @tr("Bigger Text");
+                shortcut: @keys(Control + Shift? + "+");
+                activated => { Actions.run(Action.bigger-text); }
+            }
+            MenuItem {
+                title: @tr("Smaller Text");
+                shortcut: @keys(Control + "-");
+                activated => { Actions.run(Action.smaller-text); }
+            }
+            MenuItem {
+                title: @tr("Actual Size");
+                shortcut: @keys(Control + "0");
+                activated => { Actions.run(Action.actual-size); }
+            }
+        }
+        Menu {
+            title: @tr("Help");
+            MenuItem {
+                title: @tr("About Giteneitor");
+                role: about;
+                activated => { root.about-open = true; }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        SidebarView { width: root.sidebar-width.clamp(200px, 400px); horizontal-stretch: 0; }
+        Splitter {
+            size <=> root.sidebar-width;
+            minimum: 200px;
+            maximum: 400px;
+            resized => { root.resized(); }
+        }
+        RepositoryView {
+            horizontal-stretch: 1;
+            column-width <=> root.column-width;
+            column-resized => { root.resized(); }
+        }
+    }
+    ToastsOverlay {
+        x: root.sidebar-width;
+        y: 12px;
+        width: root.width - root.sidebar-width;
+        height: self.preferred-height;
+    }
+    Clipboard { }
+    if Dialog.open: DialogOverlay { }
+    if root.about-open: AboutOverlay {
+        version: root.version;
+        escaped => { root.about-open = false; }
+        confirmed => { root.about-open = false; }
+    }
+}

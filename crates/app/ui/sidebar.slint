@@ -1,0 +1,225 @@
+import { LineEdit, ListView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { Action, Actions, BranchIcon, Repo, Sidebar, SidebarAction, SidebarRow, SidebarRowKind } from "state.slint";
+import { CountBadge, Icon, IconButton, Label, Spinner, Styles, SyncBadge } from "widgets.slint";
+
+component RepositoryRow inherits Rectangle {
+    in property <SidebarRow> entry;
+    callback clicked;
+
+    property <string> branch: entry.icon == BranchIcon.detached ? @tr("Detached HEAD") : entry.detail;
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: entry.selected;
+    accessible-label: entry.name + (branch == "" ? "" : ", " + branch)
+        + (entry.behind > 0 ? ", " + @tr("{n} commit to pull" | "{n} commits to pull" % entry.behind) : "")
+        + (entry.ahead > 0 ? ", " + @tr("{n} commit to push" | "{n} commits to push" % entry.ahead) : "")
+        + (entry.upstream-gone ? ", " + @tr("remote branch deleted") : "")
+        + (entry.changes > 0 ? ", " + @tr("{n} changed file" | "{n} changed files" % entry.changes) : "");
+    accessible-action-default => { root.clicked(); }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: root.entry.favorite ? @tr("Remove from Favorites") : @tr("Add to Favorites");
+                activated => { Sidebar.run(root.entry.id, SidebarAction.toggle-favorite); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Fetch");
+                activated => { Sidebar.run(root.entry.id, SidebarAction.fetch); }
+            }
+            MenuItem {
+                title: @tr("Pull");
+                enabled: root.entry.can-pull;
+                activated => { Sidebar.run(root.entry.id, SidebarAction.pull); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open in {}", Repo.editor);
+                activated => { Sidebar.run(root.entry.id, SidebarAction.open-editor); }
+            }
+            MenuItem {
+                title: @tr("Open in {}", Repo.terminal);
+                activated => { Sidebar.run(root.entry.id, SidebarAction.open-terminal); }
+            }
+            MenuItem {
+                title: @tr("Show in Folder");
+                activated => { Sidebar.run(root.entry.id, SidebarAction.show-in-files); }
+            }
+            MenuItem {
+                title: @tr("Open in Browser");
+                activated => { Sidebar.run(root.entry.id, SidebarAction.open-web); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Hide Repository");
+                activated => { Sidebar.run(root.entry.id, SidebarAction.hide); }
+            }
+        }
+
+        area := TouchArea { clicked => { root.clicked(); } }
+        Rectangle {
+            x: 6px;
+            width: parent.width - 12px;
+            y: 1px;
+            height: parent.height - 2px;
+            border-radius: 8px;
+            background: root.entry.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    horizontal-stretch: 1;
+                    HorizontalLayout {
+                        spacing: 5px;
+                        Label { text: root.entry.name; font-weight: 500; }
+                        if root.entry.group != "": Label {
+                            text: root.entry.group;
+                            color: Theme.tertiary;
+                            font-size: Theme.small;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                    if root.entry.icon != BranchIcon.none: HorizontalLayout {
+                        spacing: 4px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: Styles.branch-icon(root.entry.icon);
+                                size: 10px;
+                                tint: root.entry.icon == BranchIcon.error ? Theme.removed
+                                    : root.entry.icon == BranchIcon.operation ? Theme.conflict : Theme.tertiary;
+                            }
+                        }
+                        Label {
+                            text: root.branch;
+                            color: root.entry.icon == BranchIcon.error ? Theme.removed : Theme.secondary;
+                            font-size: Theme.small;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 0;
+                    if root.entry.busy: Spinner { size: 12px; }
+                    if !root.entry.busy: HorizontalLayout {
+                        spacing: 6px;
+                        SyncBadge {
+                            ahead: root.entry.ahead;
+                            behind: root.entry.behind;
+                            upstream-gone: root.entry.upstream-gone;
+                        }
+                        if root.entry.changes > 0: CountBadge {
+                            count: root.entry.changes;
+                            tint: root.entry.icon == BranchIcon.operation ? Theme.conflict : Theme.accent;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SidebarView inherits Rectangle {
+    background: Theme.sidebar;
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: 10px;
+            filter := LineEdit {
+                placeholder-text: @tr("Filter repositories or branches");
+                text <=> Sidebar.filter;
+                edited => { Sidebar.filter-edited(); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape && self.text != "") {
+                        self.text = "";
+                        Sidebar.filter-edited();
+                        return accept;
+                    }
+                    if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                        list.move(event.text == Key.DownArrow ? 1 : -1);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        scope := FocusScope {
+            vertical-stretch: 1;
+            key-pressed(event) => {
+                if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                    list.move(event.text == Key.DownArrow ? 1 : -1);
+                    return accept;
+                }
+                reject
+            }
+            list := ListView {
+                function move(step: int) {
+                    self.ensure-row-visible(Sidebar.move(step), ScrollBehavior.instant);
+                }
+                for row[index] in Sidebar.rows: Rectangle {
+                    height: row.kind == SidebarRowKind.repository ? 44px : 30px;
+                    if row.kind == SidebarRowKind.repository: RepositoryRow {
+                        entry: row;
+                        clicked => {
+                            scope.focus();
+                            Sidebar.select(row.id);
+                        }
+                    }
+                    if row.kind != SidebarRowKind.repository: Label {
+                        x: 14px;
+                        width: parent.width - 28px;
+                        height: parent.height;
+                        vertical-alignment: bottom;
+                        accessible-role: text;
+                        text: row.kind == SidebarRowKind.favorites ? @tr("Favorites")
+                            : row.kind == SidebarRowKind.other ? @tr("Other")
+                            : row.kind == SidebarRowKind.results ? @tr("Results")
+                            : row.kind == SidebarRowKind.no-results
+                                ? @tr("No repository or branch matches “{}”", Sidebar.filter) : row.name;
+                        color: Theme.tertiary;
+                        font-size: Theme.small;
+                        font-weight: 700;
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            height: 34px;
+            padding-left: 14px;
+            padding-right: 6px;
+            Label {
+                horizontal-stretch: 1;
+                text: @tr("{n} repository" | "{n} repositories" % Sidebar.repositories)
+                    + (Sidebar.with-changes > 0 ? " · " + @tr("{} with changes", Sidebar.with-changes) : "");
+                color: Theme.secondary;
+                font-size: Theme.small;
+            }
+            VerticalLayout {
+                alignment: center;
+                IconButton {
+                    icon: Icons.folder-add;
+                    label: @tr("Add Folder…");
+                    tint: Theme.secondary;
+                    clicked => { Actions.run(Action.add-folder); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                if Sidebar.scanning: Rectangle { width: 28px; height: 28px; Spinner { } }
+                if !Sidebar.scanning: IconButton {
+                    icon: Icons.refresh;
+                    label: @tr("Look for repositories again");
+                    tint: Theme.secondary;
+                    clicked => { Actions.run(Action.scan); }
+                }
+            }
+        }
+    }
+}

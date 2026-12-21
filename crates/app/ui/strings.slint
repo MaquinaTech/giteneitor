@@ -1,0 +1,55 @@
+// Texts that the app's code shows: they are translated here, with everything else.
+export global Strings {
+    pure public function committed() -> string { @tr("Committed") }
+    pure public function push-complete() -> string { @tr("Push complete") }
+    pure public function pull-complete() -> string { @tr("Pull complete") }
+    pure public function fetch-complete() -> string { @tr("Fetch complete") }
+    pure public function aborted() -> string { @tr("Aborted") }
+    pure public function done() -> string { @tr("Done") }
+    pure public function branch-published(branch: string) -> string { @tr("Branch {} published", branch) }
+    pure public function create-pull-request() -> string { @tr("Create Pull Request") }
+    pure public function nested-left-out(count: int) -> string {
+        @tr("{n} nested repository was left out" | "{n} nested repositories were left out" % count)
+    }
+    pure public function fetched(count: int) -> string {
+        @tr("Fetched {n} repository" | "Fetched {n} repositories" % count)
+    }
+    pure public function fetch-failed(count: int) -> string {
+        @tr("Fetch failed in {n} repository" | "Fetch failed in {n} repositories" % count)
+    }
+    pure public function no-web-page(name: string) -> string { @tr("{} has no remote with a web page.", name) }
+    pure public function could-not-open(name: string) -> string { @tr("Could not open {}.", name) }
+    pure public function folder-prompt() -> string { @tr("Choose a folder that contains your repositories.") }
+
+    pure public function cancel() -> string { @tr("Cancel") }
+    pure public function close() -> string { @tr("Close") }
+    pure public function push() -> string { @tr("Push") }
+    pure public function push-protected(branch: string) -> string {
+        @tr("Push to the protected branch “{}”?", branch)
+    }
+    pure public function push-protected-message(branch: string) -> string {
+        @tr("“{}” is marked as protected in Settings. Changes usually reach it through a pull request.", branch)
+    }
+    pure public function discard() -> string { @tr("Discard") }
+    pure public function discard-one(name: string) -> string { @tr("Discard the changes to {}?", name) }
+    pure public function discard-several(count: int) -> string {
+        @tr("Discard changes in {n} file?" | "Discard changes in {n} files?" % count)
+    }
+    pure public function discard-message() -> string { @tr("This can't be undone. New files will be deleted.") }
+    pure public function abort() -> string { @tr("Abort") }
+    pure public function abort-question() -> string { @tr("Abort the operation in progress?") }
+    pure public function abort-message() -> string {
+        @tr("The branch goes back to how it was before it started. Conflict resolutions made so far are lost.")
+    }
+    pure public function still-has-markers() -> string { @tr("The file still has conflict markers") }
+    pure public function still-has-markers-message() -> string {
+        @tr("The <<<<<<< and >>>>>>> lines would be committed as they are.")
+    }
+    pure public function mark-anyway() -> string { @tr("Mark as Resolved Anyway") }
+    pure public function still-working() -> string { @tr("Git is still working") }
+    pure public function still-working-message(names: string) -> string {
+        @tr("Still running in {}. Quitting now could leave the operation half done.", names)
+    }
+    pure public function quit-now() -> string { @tr("Quit Now") }
+    pure public function quit-when-finished() -> string { @tr("Quit When Finished") }
+}

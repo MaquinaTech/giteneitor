@@ -1,0 +1,421 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { Action, Actions, Changes, Detail, Diff, DiffRow, DiffRowKind, FileAction, Repo } from "state.slint";
+import { ClipboardState } from "state.slint";
+import { Hint, Icon, Label, Pill, Spinner, StatusBadge } from "widgets.slint";
+
+// "+12 −3" and five blocks showing the proportion, as in a pull request.
+component DiffStat inherits HorizontalLayout {
+    in property <int> additions;
+    in property <int> deletions;
+    // Every side that is not zero gets at least one block.
+    property <int> added-blocks: additions == 0 ? 0 : deletions == 0 ? 5
+        : (additions * 5 / (additions + deletions)).round().clamp(1, 4);
+    spacing: 8px;
+    accessible-role: text;
+    accessible-label: @tr("{n} line added" | "{n} lines added" % additions) + ", "
+        + @tr("{n} line removed" | "{n} lines removed" % deletions);
+    Label { text: "+" + root.additions; color: Theme.added; font-weight: 600; }
+    Label { text: "−" + root.deletions; color: Theme.removed; font-weight: 600; }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 2px;
+            for index in 5: Rectangle {
+                width: 7px;
+                height: 7px;
+                border-radius: 1.5px;
+                background: index < root.added-blocks ? Theme.added : Theme.removed;
+            }
+        }
+    }
+}
+
+component DiffHeader inherits HorizontalLayout {
+    height: 38px;
+    padding-left: 12px;
+    padding-right: 12px;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        StatusBadge { status: Diff.status; }
+    }
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        accessible-role: text;
+        accessible-label: Diff.folder + Diff.name;
+        Label { text: Diff.folder; color: Theme.secondary; }
+        Label { text: Diff.name; font-weight: 600; }
+        Rectangle { width: 9px; }
+        VerticalLayout {
+            alignment: center;
+            Pill {
+                icon: Diff.staged ? Icons.check-circle : Icons.circle-dashed;
+                text: Diff.staged ? @tr("Staged") : @tr("Unstaged");
+                tint: Diff.staged ? Theme.added : Theme.modified;
+                font-size: 10px;
+            }
+        }
+        if Diff.old-mode != "" && Diff.new-mode != "" && Diff.old-mode != Diff.new-mode: HorizontalLayout {
+            padding-left: 9px;
+            Label {
+                text: Diff.old-mode + " → " + Diff.new-mode;
+                color: Theme.secondary;
+                font-size: Theme.small;
+                font-family: Theme.code-font;
+            }
+        }
+    }
+    if Diff.additions + Diff.deletions > 0: DiffStat { additions: Diff.additions; deletions: Diff.deletions; }
+}
+
+component CodeText inherits Text {
+    font-family: Theme.code-font;
+    font-size: Theme.code-size;
+    color: Theme.text;
+    vertical-alignment: center;
+    wrap: no-wrap;
+}
+
+component LineNumber inherits CodeText {
+    in property <bool> strong;
+    font-size: Theme.code-size - 1px;
+    color: strong ? Theme.secondary : Theme.tertiary;
+    horizontal-alignment: right;
+}
+
+component DiffLine inherits Rectangle {
+    in property <DiffRow> entry;
+    in property <length> gutter;
+    property <length> number-width: (gutter - 18px) / 2;
+    property <bool> added: entry.kind == DiffRowKind.added;
+    property <bool> removed: entry.kind == DiffRowKind.removed;
+
+    background: added ? Theme.added-line : removed ? Theme.removed-line
+        : entry.kind == DiffRowKind.hunk ? Theme.hunk-line : transparent;
+
+    accessible-role: text;
+    accessible-label: (added ? @tr("Added:") + " " : removed ? @tr("Removed:") + " " : "")
+        + entry.before + entry.changed + entry.after;
+
+    // The code, under the fixed gutter when it is scrolled.
+    Rectangle {
+        x: root.gutter;
+        width: parent.width - root.gutter;
+        clip: true;
+        if root.entry.changed != "": Rectangle {
+            x: code.x + before.width - 1px;
+            y: 1px;
+            width: changed.width + 2px;
+            height: parent.height - 2px;
+            border-radius: 3px;
+            background: root.added ? Theme.added-word : Theme.removed-word;
+        }
+        // Measures the text itself, so it is right for every character.
+        if root.entry.selected != "" || root.entry.selects-end: Rectangle {
+            x: code.x + unselected.preferred-width;
+            width: selected.preferred-width + (root.entry.selects-end ? 6px : 0px);
+            background: Theme.text-selection;
+            unselected := CodeText { visible: false; text: root.entry.unselected; }
+            selected := CodeText { visible: false; text: root.entry.selected; }
+        }
+        code := HorizontalLayout {
+            x: 10px + Diff.scroll-x;
+            width: self.preferred-width;
+            before := CodeText {
+                text: root.entry.before;
+                color: root.entry.kind == DiffRowKind.hunk || root.entry.kind == DiffRowKind.note
+                    ? Theme.secondary : Theme.text;
+            }
+            changed := CodeText { text: root.entry.changed; }
+            CodeText { text: root.entry.after; }
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        width: root.gutter;
+        background: root.added ? Theme.added-gutter : root.removed ? Theme.removed-gutter
+            : root.entry.kind == DiffRowKind.hunk ? Theme.hunk-line : transparent;
+        LineNumber {
+            x: 0px;
+            width: root.number-width - 6px;
+            height: parent.height;
+            text: root.entry.old-number;
+            strong: root.added || root.removed;
+        }
+        LineNumber {
+            x: root.number-width;
+            width: root.number-width - 6px;
+            height: parent.height;
+            text: root.entry.new-number;
+            strong: root.added || root.removed;
+        }
+        if root.added || root.removed: CodeText {
+            x: root.number-width * 2 + 2px;
+            text: root.added ? "+" : "−";
+            color: root.added ? Theme.added : Theme.removed;
+        }
+        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+    }
+}
+
+component DiffLines inherits FocusScope {
+    property <length> row-height: (Theme.code-size / 1px * 1.5).round() * 1px;
+    // One character of the code font, from a long text because widths are rounded.
+    property <length> character: ruler.preferred-width / 50;
+    property <length> gutter: (Diff.digits * character * 0.95 + 12px) * 2 + 18px;
+    property <length> scroll-range: max(0px, Diff.columns * character + 24px - (self.width - gutter - 14px));
+
+    ruler := CodeText { visible: false; text: "00000000000000000000000000000000000000000000000000"; }
+
+    changed scroll-range => { Diff.scroll-x = max(Diff.scroll-x, -scroll-range); }
+
+    function copy() {
+        ClipboardState.text = Diff.copied-text();
+        if (ClipboardState.text != "") { ClipboardState.version += 1; }
+    }
+
+    key-pressed(event) => {
+        if (event.modifiers.control && event.text == "c") {
+            root.copy();
+            return accept;
+        }
+        if (event.modifiers.control && event.text == "a") {
+            Diff.select-all();
+            return accept;
+        }
+        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            list.scroll-by(event.text == Key.DownArrow ? root.row-height : -root.row-height);
+            return accept;
+        }
+        if (event.text == Key.PageDown || event.text == Key.PageUp || event.text == " ") {
+            list.scroll-by((event.text == Key.PageUp || event.modifiers.shift ? -1 : 1) * (list.visible-height - root.row-height));
+            return accept;
+        }
+        if (event.text == Key.Home || event.text == Key.End) {
+            list.scroll-by(event.text == Key.Home ? -list.content-height : list.content-height);
+            return accept;
+        }
+        if (event.text == Key.LeftArrow || event.text == Key.RightArrow) {
+            root.scroll-sideways(event.text == Key.LeftArrow ? 40px : -40px);
+            return accept;
+        }
+        reject
+    }
+
+    function scroll-sideways(delta: length) {
+        Diff.scroll-x = (Diff.scroll-x + delta).clamp(-root.scroll-range, 0px);
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: @tr("Copy"); activated => { root.copy(); } }
+            MenuItem { title: @tr("Select All"); activated => { Diff.select-all(); } }
+        }
+
+        list := ListView {
+            function scroll-by(distance: length) {
+                self.content-y = (self.content-y - distance).clamp(min(0px, self.visible-height - self.content-height), 0px);
+            }
+            content-y <=> Diff.scroll-y;
+            for row in Diff.rows: DiffLine {
+                height: root.row-height;
+                entry: row;
+                gutter: root.gutter;
+            }
+        }
+
+        // Selects text. Over the list, but it leaves the wheel and the scrollbar alone.
+        area := TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width - 14px;
+            height: parent.height - (root.scroll-range > 0px ? 12px : 0px);
+            mouse-cursor: self.mouse-x > root.gutter ? text : default;
+            pure function line() -> int { ((self.mouse-y - list.content-y - 2px) / root.row-height).floor() }
+            pure function column() -> float { (self.mouse-x - root.gutter - 12px - Diff.scroll-x) / root.character }
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                    root.focus();
+                    Diff.press(self.line(), self.column(), event.modifiers.shift);
+                }
+            }
+            moved => { Diff.drag(self.line(), self.column()); }
+            double-clicked => { Diff.select-word(self.line(), self.column()); }
+            scroll-event(event) => {
+                if (event.modifiers.shift && event.delta-x == 0px) {
+                    root.scroll-sideways(event.delta-y);
+                    return accept;
+                }
+                if (event.delta-x.abs() > event.delta-y.abs()) {
+                    root.scroll-sideways(event.delta-x);
+                    return accept;
+                }
+                reject
+            }
+        }
+        // Dragging past the edges goes on scrolling.
+        Timer {
+            interval: 40ms;
+            running: area.pressed && (area.mouse-y < 0px || area.mouse-y > area.height);
+            triggered => {
+                list.scroll-by(area.mouse-y < 0px ? max(area.mouse-y, -120px) / 2 : min(area.mouse-y - area.height, 120px) / 2);
+                Diff.drag(area.line(), area.column());
+            }
+        }
+
+        // The gutter does not move sideways, so the horizontal scrollbar is only for the code.
+        if root.scroll-range > 0px: Rectangle {
+            x: root.gutter;
+            y: parent.height - 12px;
+            width: parent.width - root.gutter - 14px;
+            height: 12px;
+            property <length> thumb-width: max(32px, self.width * self.width / (self.width + root.scroll-range));
+            thumb := Rectangle {
+                x: (parent.width - self.width) * (-Diff.scroll-x / root.scroll-range);
+                y: 3px;
+                width: parent.thumb-width;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.text.with-alpha(bar.has-hover ? 0.55 : 0.35);
+            }
+            bar := TouchArea {
+                property <length> start;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down) { self.start = self.mouse-x - thumb.x; }
+                }
+                moved => {
+                    Diff.scroll-x = -root.scroll-range
+                        * ((self.mouse-x - self.start) / (parent.width - thumb.width)).clamp(0, 1);
+                }
+            }
+        }
+    }
+}
+
+component OpenButton inherits Button {
+    text: @tr("Open in {}", Repo.editor);
+    clicked => { Changes.run(FileAction.open-editor); }
+}
+
+export component DetailPane inherits Rectangle {
+    property <bool> has-header: Diff.detail != Detail.nothing && Diff.detail != Detail.several-files
+        && Diff.detail != Detail.nested-repository && Diff.detail != Detail.conflict;
+    background: Theme.background;
+    clip: true;
+
+    VerticalLayout {
+        if root.has-header: DiffHeader { }
+        if root.has-header: Rectangle { height: 1px; background: Theme.border; }
+        Rectangle {
+            vertical-stretch: 1;
+            if Diff.detail == Detail.lines: DiffLines { }
+            if Diff.detail == Detail.loading: Spinner { size: 18px; }
+            if Diff.detail == Detail.nothing: Hint {
+                icon: Icons.file;
+                title: @tr("Select a File");
+                message: @tr("Space stages or unstages the file. So does a double-click.");
+            }
+            if Diff.detail == Detail.several-files: Hint {
+                icon: Icons.files;
+                title: @tr("{n} file selected" | "{n} files selected" % Changes.selected);
+                message: @tr("Space stages or unstages them. Right-click for more actions.");
+            }
+            if Diff.detail == Detail.nested-repository: Hint {
+                icon: Icons.folder;
+                title: @tr("Folder With Its Own Repository");
+                message: @tr("Git doesn't track the files of another repository inside this one. Add the folder to .gitignore or as a submodule.");
+            }
+            if Diff.detail == Detail.conflict: Hint {
+                icon: Icons.warning;
+                tint: Theme.conflict;
+                title: Diff.name;
+                message: @tr("Choose which version to keep, or edit the file and mark it as resolved.");
+                Button {
+                    text: Changes.ours-exists ? @tr("Use My Version") : @tr("Accept My Deletion");
+                    enabled: !Repo.busy;
+                    clicked => { Changes.run(FileAction.use-ours); }
+                }
+                Button {
+                    text: Changes.theirs-exists ? @tr("Use Their Version") : @tr("Accept Their Deletion");
+                    enabled: !Repo.busy;
+                    clicked => { Changes.run(FileAction.use-theirs); }
+                }
+                OpenButton { }
+                Button {
+                    text: @tr("Mark as Resolved");
+                    enabled: !Repo.busy;
+                    clicked => { Changes.run(FileAction.mark-resolved); }
+                }
+            }
+            if Diff.detail == Detail.error: Hint {
+                icon: Icons.warning;
+                title: @tr("Couldn't Load the Diff");
+                message: Diff.error;
+                Button { text: @tr("Try Again"); clicked => { Actions.run(Action.refresh); } }
+            }
+            if Diff.detail == Detail.too-large: Hint {
+                icon: Icons.file;
+                title: @tr("Diff Too Large");
+                message: @tr("This change is too big to show here.");
+                OpenButton { }
+            }
+            if Diff.detail == Detail.very-large: Hint {
+                icon: Icons.file;
+                title: @tr("Very Large Diff");
+                message: @tr("{n} line" | "{n} lines" % Diff.row-count);
+                Button { text: @tr("Show Anyway"); clicked => { Diff.show-anyway(); } }
+                OpenButton { }
+            }
+            if Diff.detail == Detail.binary: Hint {
+                icon: Icons.file;
+                title: @tr("Binary File");
+                message: Diff.size;
+                OpenButton { }
+            }
+            if Diff.detail == Detail.image: VerticalLayout {
+                alignment: center;
+                padding: 24px;
+                spacing: 12px;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: picture.width + 2px;
+                        height: picture.height + 2px;
+                        background: #ffffff;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        picture := Image {
+                            property <float> scale: min(1, min(520 / max(1, Diff.image.width), 360 / max(1, Diff.image.height)));
+                            source: Diff.image;
+                            width: Diff.image.width * self.scale * 1px;
+                            height: Diff.image.height * self.scale * 1px;
+                        }
+                    }
+                }
+                Label {
+                    text: Diff.image.width + " × " + Diff.image.height + " · " + Diff.size;
+                    color: Theme.secondary;
+                    horizontal-alignment: center;
+                }
+            }
+            if Diff.detail == Detail.mode-only: Hint {
+                icon: Icons.lock;
+                title: @tr("Only the File Mode Changed");
+                message: Diff.old-mode + " → " + Diff.new-mode;
+            }
+            if Diff.detail == Detail.renamed || Diff.detail == Detail.copied: Hint {
+                icon: Icons.files;
+                title: Diff.detail == Detail.renamed ? @tr("Renamed Without Changes") : @tr("Copied Without Changes");
+                message: Diff.original + "\n→ " + Diff.folder + Diff.name;
+            }
+            if Diff.detail == Detail.no-content: Hint {
+                icon: Icons.equal;
+                title: @tr("No Content Changes");
+                message: @tr("It may be an empty file or a permissions change.");
+            }
+        }
+    }
+}

@@ -1,0 +1,282 @@
+import { Button } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { Action, Actions, Activity, Operation, Page, Repo } from "state.slint";
+import { Hint, Icon, IconButton, Label, Pill, Spinner, Splitter, SyncBadge } from "widgets.slint";
+import { ChangesColumn } from "changes.slint";
+import { DetailPane } from "diff.slint";
+
+component Toolbar inherits HorizontalLayout {
+    height: 52px;
+    padding-left: 16px;
+    padding-right: 10px;
+    spacing: 4px;
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        spacing: 1px;
+        Label { text: Repo.name; font-size: 14px; font-weight: 700; }
+        if Repo.group != "": Label { text: Repo.group; color: Theme.secondary; font-size: Theme.small; }
+    }
+    if Repo.busy: HorizontalLayout {
+        spacing: 7px;
+        padding-right: 10px;
+        VerticalLayout { alignment: center; Spinner { } }
+        Label {
+            color: Theme.secondary;
+            text: Repo.activity == Activity.staging ? @tr("Staging…")
+                : Repo.activity == Activity.unstaging ? @tr("Unstaging…")
+                : Repo.activity == Activity.discarding ? @tr("Discarding…")
+                : Repo.activity == Activity.committing ? @tr("Committing…")
+                : Repo.activity == Activity.pushing ? @tr("Pushing…")
+                : Repo.activity == Activity.publishing ? @tr("Publishing branch…")
+                : Repo.activity == Activity.pulling ? @tr("Pulling…")
+                : Repo.activity == Activity.fetching ? @tr("Fetching…")
+                : Repo.activity == Activity.resolving ? @tr("Resolving…")
+                : Repo.activity == Activity.aborting ? @tr("Aborting…") : @tr("Continuing…");
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.stop;
+                label: @tr("Stop git and everything it started");
+                tint: Theme.secondary;
+                clicked => { Actions.run(Action.stop); }
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Pill {
+            icon: Repo.protected ? Icons.lock : Repo.branch == "" ? Icons.detached : Icons.branch;
+            text: Repo.branch == "" ? @tr("Detached HEAD") : Repo.branch;
+            tint: Theme.text;
+            font-size: 12px;
+        }
+    }
+    Rectangle { width: 6px; }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.sync;
+            label: @tr("Fetch");
+            enabled: !Repo.busy;
+            clicked => { Actions.run(Action.fetch); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.arrow-down;
+            text: Repo.behind > 0 ? @tr("Pull {}", Repo.behind) : "";
+            label: @tr("Pull");
+            enabled: !Repo.busy && Repo.can-pull;
+            clicked => { Actions.run(Action.pull); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.arrow-up;
+            text: !Repo.can-push ? "" : Repo.publishes ? @tr("Publish") : @tr("Push {}", Repo.ahead);
+            label: Repo.protected ? @tr("Protected branch: pushing asks for confirmation") : @tr("Push");
+            enabled: !Repo.busy && Repo.can-push;
+            clicked => { Actions.run(Action.push); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        more := ContextMenuArea {
+            width: 30px;
+            height: 28px;
+            Menu {
+                MenuItem {
+                    title: @tr("Create Pull Request");
+                    enabled: Repo.can-create-pull-request;
+                    activated => { Actions.run(Action.create-pull-request); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Open in {}", Repo.editor);
+                    activated => { Actions.run(Action.open-editor); }
+                }
+                MenuItem {
+                    title: @tr("Open in {}", Repo.terminal);
+                    activated => { Actions.run(Action.open-terminal); }
+                }
+                MenuItem {
+                    title: @tr("Show in Folder");
+                    activated => { Actions.run(Action.show-in-files); }
+                }
+                MenuItem {
+                    title: Repo.hosting == "" ? @tr("Open in Browser") : @tr("Open on {}", Repo.hosting);
+                    activated => { Actions.run(Action.open-web); }
+                }
+            }
+            IconButton {
+                icon: Icons.more;
+                label: @tr("More");
+                clicked => { more.show({ x: 0px, y: 30px }); }
+            }
+        }
+    }
+}
+
+// Repository without changes: the branch's state and the useful actions in a single view.
+component CleanView inherits Rectangle {
+    property <bool> on-branch: Repo.branch != "";
+    property <bool> unpublished: Repo.upstream == "" && on-branch;
+    property <color> tint: !Repo.has-commits ? Theme.accent : Repo.upstream-gone ? Theme.modified
+        : Repo.behind > 0 ? Theme.behind : Repo.ahead > 0 || unpublished ? Theme.ahead
+        : !on-branch ? Theme.secondary : Theme.added;
+
+    VerticalLayout {
+        // The position keeps the text from deciding the size of what is around it.
+        x: 0px;
+        y: 0px;
+        alignment: center;
+        padding: 32px;
+        spacing: 16px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 72px;
+                height: 72px;
+                border-radius: 36px;
+                background: root.tint.with-alpha(0.13);
+                Icon {
+                    size: 32px;
+                    tint: root.tint;
+                    source: !Repo.has-commits ? Icons.sparkles : Repo.upstream-gone ? Icons.cloud-off
+                        : Repo.behind > 0 && Repo.ahead > 0 ? Icons.arrows : Repo.behind > 0 ? Icons.arrow-down
+                        : Repo.ahead > 0 || root.unpublished ? Icons.arrow-up
+                        : !root.on-branch ? Icons.detached : Icons.check;
+                }
+            }
+        }
+        Text {
+            horizontal-alignment: center;
+            color: Theme.text;
+            font-size: 19px;
+            font-weight: 600;
+            text: !Repo.has-commits ? @tr("No Commits Yet") : Repo.upstream-gone ? @tr("Remote Branch Deleted")
+                : Repo.behind > 0 && Repo.ahead > 0 ? @tr("Branches Have Diverged")
+                : Repo.behind > 0 ? @tr("New Changes on the Remote") : Repo.ahead > 0 ? @tr("Commits Ready to Push")
+                : root.unpublished ? @tr("Unpublished Branch")
+                : !root.on-branch ? @tr("Detached HEAD") : @tr("All Clean");
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                max-width: 520px;
+                horizontal-stretch: 1000;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: Theme.secondary;
+                font-size: Theme.font-size;
+                text: !Repo.has-commits ? @tr("Create files and make the first commit.")
+                    : Repo.upstream-gone ? (Repo.ahead > 0
+                        ? @tr("Its remote branch was deleted, for example after its pull request was merged. {n} commit is on no remote branch: push to publish the branch again, or switch to another branch."
+                            | "Its remote branch was deleted, for example after its pull request was merged. {n} commits are on no remote branch: push to publish the branch again, or switch to another branch." % Repo.ahead)
+                        : @tr("Its remote branch was deleted, for example after its pull request was merged. Switch to another branch to go on."))
+                    : Repo.behind > 0 && Repo.ahead > 0
+                        ? @tr("You have commits to push and the remote has others you don't have. Pull first.")
+                    : Repo.behind > 0
+                        ? @tr("The remote has {n} commit you don't have." | "The remote has {n} commits you don't have." % Repo.behind)
+                    : Repo.ahead > 0 && Repo.protected
+                        ? @tr("You have {n} commit on a protected branch. Push it through a feature branch."
+                            | "You have {n} commits on a protected branch. Push them through a feature branch." % Repo.ahead)
+                    : Repo.ahead > 0 ? @tr("You have {n} commit to push." | "You have {n} commits to push." % Repo.ahead)
+                    : root.unpublished ? @tr("Publish it to be able to open a pull request.")
+                    : !root.on-branch ? @tr("No branch is checked out. Switch to a branch to commit on it.")
+                    : @tr("No local changes and up to date with the remote.");
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            Pill {
+                icon: Repo.protected ? Icons.lock : root.on-branch ? Icons.branch : Icons.detached;
+                text: root.on-branch ? Repo.branch : @tr("Detached HEAD");
+                font-size: 12px;
+            }
+            if Repo.upstream != "": Pill {
+                icon: Repo.upstream-gone ? Icons.cloud-off : Icons.cloud;
+                text: Repo.upstream;
+                font-size: 12px;
+            }
+            if Repo.behind > 0 || Repo.ahead > 0: SyncBadge { ahead: Repo.ahead; behind: Repo.behind; font-size: 12px; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            padding-top: 4px;
+            if Repo.behind > 0 && Repo.can-pull: Button {
+                text: @tr("Pull {}", Repo.behind);
+                primary: true;
+                enabled: !Repo.busy;
+                clicked => { Actions.run(Action.pull); }
+            }
+            if Repo.can-push: Button {
+                text: Repo.publishes ? @tr("Publish Branch") : @tr("Push {}", Repo.ahead);
+                primary: true;
+                enabled: !Repo.busy;
+                clicked => { Actions.run(Action.push); }
+            }
+            if Repo.can-create-pull-request: Button {
+                text: @tr("Create Pull Request");
+                enabled: !Repo.busy;
+                clicked => { Actions.run(Action.create-pull-request); }
+            }
+        }
+    }
+}
+
+export component RepositoryView inherits Rectangle {
+    in-out property <length> column-width;
+    callback column-resized;
+
+    if Repo.page == Page.no-repositories: Hint {
+        icon: Icons.folder-add;
+        title: @tr("No Repositories");
+        message: @tr("Add a folder that contains your git repositories. Each subfolder becomes a group.");
+        Button { text: @tr("Add Folder…"); primary: true; clicked => { Actions.run(Action.add-folder); } }
+    }
+    if Repo.page == Page.empty: Hint {
+        icon: Icons.branch;
+        title: @tr("Choose a Repository");
+        message: @tr("Select a repository in the sidebar.");
+    }
+    if Repo.selected: VerticalLayout {
+        x: 0px;
+        y: 0px;
+        Toolbar { }
+        Rectangle { height: 1px; background: Theme.border; }
+        Rectangle {
+            vertical-stretch: 1;
+            if Repo.page == Page.loading: Spinner { size: 18px; }
+            if Repo.page == Page.error: Hint {
+                icon: Icons.warning;
+                title: @tr("Couldn't Read the Repository");
+                message: Repo.error;
+                Button { text: @tr("Try Again"); clicked => { Actions.run(Action.refresh); } }
+                Button { text: @tr("Show in Folder"); clicked => { Actions.run(Action.show-in-files); } }
+            }
+            if Repo.page == Page.clean: CleanView { }
+            if Repo.page == Page.changes: HorizontalLayout {
+                ChangesColumn {
+                    width: root.column-width.clamp(260px, max(260px, root.width - 340px));
+                    horizontal-stretch: 0;
+                }
+                Splitter {
+                    size <=> root.column-width;
+                    minimum: 260px;
+                    maximum: max(260px, root.width - 340px);
+                    resized => { root.column-resized(); }
+                }
+                DetailPane { horizontal-stretch: 1; }
+            }
+        }
+    }
+}
