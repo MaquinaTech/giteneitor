@@ -57,17 +57,33 @@ impl Group {
     /// Sends Ctrl+C to the child's hidden console, which lets git delete its lock files. `false` if that is not
     /// possible: a process can only be attached to one console, so it never works in an app started from a terminal.
     pub fn interrupt(&self) -> bool {
-        static CONSOLE: Mutex<()> = Mutex::new(());
-        let _attached = CONSOLE.lock().unwrap_or_else(PoisonError::into_inner);
+        /// Whether this process is still attached to the console of a previous child.
+        static ATTACHED: Mutex<bool> = Mutex::new(false);
+        let mut attached = ATTACHED.lock().unwrap_or_else(PoisonError::into_inner);
         // SAFETY: plain system calls; the handler is a static function.
         unsafe {
+            if *attached {
+                FreeConsole();
+                *attached = false;
+            }
             if AttachConsole(self.pid) == 0 {
                 return false;
             }
-            // The event also reaches this process, possibly after detaching: the handler stays registered. (Passing
-            // no handler would make Ctrl+C ignored, but every child would inherit that.)
+            // The event also reaches this process, and without a handler it would end it. (Passing no handler would
+            // make Ctrl+C ignored, but every child would inherit that.)
+            INTERRUPTED.store(false, Ordering::SeqCst);
             let sent =
                 SetConsoleCtrlHandler(Some(ignore_event), 1) != 0 && GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0;
+            // Detaching forgets the handler, so it has to wait for the event, which arrives in another thread. If it
+            // is late this process stays attached until the next time.
+            let limit = Instant::now() + Duration::from_secs(1);
+            while sent && !INTERRUPTED.load(Ordering::SeqCst) {
+                if Instant::now() >= limit {
+                    *attached = true;
+                    return true;
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
             FreeConsole();
             sent
         }
@@ -79,7 +95,11 @@ impl Group {
     }
 }
 
+/// This process received the Ctrl+C that it sent.
+static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
 unsafe extern "system" fn ignore_event(_event: u32) -> windows_sys::core::BOOL {
+    INTERRUPTED.store(true, Ordering::SeqCst);
     1
 }
 

@@ -204,5 +204,8 @@ fn stopping_git_removes_its_lock() {
 fn stopping_git_removes_its_lock_in_a_desktop_app() {
     // SAFETY: plain system call.
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
-    check_stopping_removes_the_lock();
+    // The Ctrl+C also reaches this process: at the wrong moment, it would end it.
+    for _ in 0..20 {
+        check_stopping_removes_the_lock();
+    }
 }
