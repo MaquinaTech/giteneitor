@@ -1,0 +1,131 @@
+use std::io::{self, ErrorKind, Read, Write};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+use std::os::windows::process::{ChildExt, CommandExt};
+use std::process::{Child, ChildStdin, Command, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use windows_sys::Win32::System::Console::{
+    AttachConsole, CTRL_C_EVENT, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
+};
+use windows_sys::Win32::System::IO::CancelSynchronousIo;
+use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
+use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED, ResumeThread};
+
+/// A job object with the child and everything it starts.
+pub struct Group {
+    job: OwnedHandle,
+    pid: u32,
+}
+
+impl Group {
+    pub fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
+        // SAFETY: no attributes and no name; the returned handle is checked and owned.
+        let job = unsafe {
+            let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if handle.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            OwnedHandle::from_raw_handle(handle)
+        };
+        // `CREATE_NO_WINDOW` gives the child a console of its own that is never shown: no window flashes, and nothing
+        // can ask for a password in a terminal. It starts suspended so that it cannot start anything outside the job.
+        let mut child = command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED).spawn()?;
+        // SAFETY: every handle is open.
+        let started = unsafe {
+            AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) != 0
+                && ResumeThread(child.main_thread_handle().as_raw_handle()) != u32::MAX
+        };
+        if !started {
+            let error = io::Error::last_os_error();
+            child.kill().ok();
+            child.wait().ok();
+            return Err(error);
+        }
+        let pid = child.id();
+        Ok((child, Group { job, pid }))
+    }
+
+    /// Sends Ctrl+C to the child's hidden console, which lets git delete its lock files. `false` if that is not
+    /// possible: a process can only be attached to one console, so it never works in an app started from a terminal.
+    pub fn interrupt(&self) -> bool {
+        static CONSOLE: Mutex<()> = Mutex::new(());
+        let _attached = CONSOLE.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: plain system calls; the handler is a static function.
+        unsafe {
+            if AttachConsole(self.pid) == 0 {
+                return false;
+            }
+            // The event also reaches this process, possibly after detaching: the handler stays registered. (Passing
+            // no handler would make Ctrl+C ignored, but every child would inherit that.)
+            let sent =
+                SetConsoleCtrlHandler(Some(ignore_event), 1) != 0 && GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0;
+            FreeConsole();
+            sent
+        }
+    }
+
+    pub fn kill(&self) {
+        // SAFETY: the job handle is open.
+        unsafe { TerminateJobObject(self.job.as_raw_handle(), 1) };
+    }
+}
+
+unsafe extern "system" fn ignore_event(_event: u32) -> windows_sys::core::BOOL {
+    1
+}
+
+pub fn exit_code(status: ExitStatus) -> i32 {
+    status.code().unwrap_or(-1)
+}
+
+pub trait Pipe: Read + Send + 'static {}
+impl<T: Read + Send + 'static> Pipe for T {}
+
+/// Reads and writes the child's pipes until they close or `abandon` is called.
+pub struct Pipes {
+    abandoned: AtomicBool,
+}
+
+impl Pipes {
+    pub fn new() -> io::Result<Self> {
+        Ok(Self { abandoned: AtomicBool::new(false) })
+    }
+
+    pub fn abandon(&self, threads: &[JoinHandle<()>]) {
+        self.abandoned.store(true, Ordering::SeqCst);
+        // A thread may be about to start a blocking call when its I/O is cancelled, so this is repeated until it ends.
+        let limit = Instant::now() + Duration::from_secs(1);
+        for thread in threads {
+            while !thread.is_finished() && Instant::now() < limit {
+                // SAFETY: the thread handle is open.
+                unsafe { CancelSynchronousIo(thread.as_raw_handle()) };
+                thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    /// `Ok(0)` at the end of the pipe or once abandoned.
+    pub fn read(&self, pipe: &mut impl Pipe, buffer: &mut [u8]) -> io::Result<usize> {
+        while !self.abandoned.load(Ordering::SeqCst) {
+            match pipe.read(buffer) {
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                result => return result,
+            }
+        }
+        Ok(0)
+    }
+
+    pub fn write_all(&self, mut pipe: ChildStdin, mut data: &[u8]) -> io::Result<()> {
+        while !data.is_empty() && !self.abandoned.load(Ordering::SeqCst) {
+            match pipe.write(data) {
+                Ok(count) => data = &data[count..],
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+}
