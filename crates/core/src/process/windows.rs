@@ -3,7 +3,7 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::{ChildExt, CommandExt};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, Once, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,12 @@ impl Group {
             }
             OwnedHandle::from_raw_handle(handle)
         };
+        // Whether Ctrl+C is ignored is inherited, and some launchers leave it so: `interrupt` needs it to work.
+        static ACCEPT_INTERRUPTS: Once = Once::new();
+        ACCEPT_INTERRUPTS.call_once(|| {
+            // SAFETY: plain system call.
+            unsafe { SetConsoleCtrlHandler(None, 0) };
+        });
         // `CREATE_NO_WINDOW` gives the child a console of its own that is never shown: no window flashes, and nothing
         // can ask for a password in a terminal. It starts suspended so that it cannot start anything outside the job.
         let mut child = command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED).spawn()?;

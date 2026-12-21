@@ -183,10 +183,12 @@ fn check_stopping_removes_the_lock() {
         let run = scope.spawn(|| RUNNER.run(&["commit", "-a", "-m", "x"], repo.path(), options));
         assert!(wait_until(|| repo.exists("beat")));
         assert!(repo.exists(".git/index.lock"));
+        let start = Instant::now();
         cancel.cancel();
         assert!(run.join().unwrap().unwrap_err().is_cancelled());
+        // Killed at once: git was not asked first. After 2 s: it ignored the request.
+        assert!(!repo.exists(".git/index.lock"), "the lock is still there after {:?}", start.elapsed());
     });
-    assert!(!repo.exists(".git/index.lock"));
     assert!(!is_beating(&repo.path().join("beat")));
 }
 
