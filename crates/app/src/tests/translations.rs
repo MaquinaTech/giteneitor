@@ -47,7 +47,9 @@ fn translated(file: &str) -> BTreeMap<String, (Option<String>, Vec<String>)> {
 #[test]
 fn every_text_is_in_spanish() {
     let used = used();
-    let translated = translated(include_str!("../../lang/es/LC_MESSAGES/giteneitor.po"));
+    // On Windows git may have changed the line ends.
+    let file = include_str!("../../lang/es/LC_MESSAGES/giteneitor.po").replace("\r\n", "\n");
+    let translated = translated(&file);
     let names = |map: &mut dyn Iterator<Item = &String>| map.cloned().collect::<BTreeSet<_>>();
     assert_eq!(names(&mut used.keys()), names(&mut translated.keys()), "not the texts of the interface");
     let holes = |text: &str| (text.matches("{}").count(), text.contains("{n}"));
