@@ -1,7 +1,7 @@
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::{ChildExt, CommandExt};
-use std::process::{Child, ChildStdin, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -81,9 +81,6 @@ pub fn exit_code(status: ExitStatus) -> i32 {
     status.code().unwrap_or(-1)
 }
 
-pub trait Pipe: Read + Send + 'static {}
-impl<T: Read + Send + 'static> Pipe for T {}
-
 /// Reads and writes the child's pipes until they close or `abandon` is called.
 pub struct Pipes {
     abandoned: AtomicBool,
@@ -108,7 +105,7 @@ impl Pipes {
     }
 
     /// `Ok(0)` at the end of the pipe or once abandoned.
-    pub fn read(&self, pipe: &mut impl Pipe, buffer: &mut [u8]) -> io::Result<usize> {
+    pub fn read(&self, pipe: &mut PipeReader, buffer: &mut [u8]) -> io::Result<usize> {
         while !self.abandoned.load(Ordering::SeqCst) {
             match pipe.read(buffer) {
                 Err(error) if error.kind() == ErrorKind::Interrupted => {}
@@ -118,7 +115,7 @@ impl Pipes {
         Ok(0)
     }
 
-    pub fn write_all(&self, mut pipe: ChildStdin, mut data: &[u8]) -> io::Result<()> {
+    pub fn write_all(&self, mut pipe: PipeWriter, mut data: &[u8]) -> io::Result<()> {
         while !data.is_empty() && !self.abandoned.load(Ordering::SeqCst) {
             match pipe.write(data) {
                 Ok(count) => data = &data[count..],

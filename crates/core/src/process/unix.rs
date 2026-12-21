@@ -1,7 +1,7 @@
 use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, ChildStdin, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::{Mutex, PoisonError};
 use std::thread::JoinHandle;
 
@@ -61,9 +61,6 @@ pub fn exit_code(status: ExitStatus) -> i32 {
     status.code().or_else(|| status.signal().map(|signal| 128 + signal)).unwrap_or(-1)
 }
 
-pub trait Pipe: Read + AsFd + Send + 'static {}
-impl<T: Read + AsFd + Send + 'static> Pipe for T {}
-
 /// Reads and writes the child's pipes until they close or `abandon` is called: closing the write end of an
 /// internal pipe wakes up every thread that waits in `poll`.
 pub struct Pipes {
@@ -82,7 +79,7 @@ impl Pipes {
     }
 
     /// `Ok(0)` at the end of the pipe or once abandoned.
-    pub fn read(&self, pipe: &mut impl Pipe, buffer: &mut [u8]) -> io::Result<usize> {
+    pub fn read(&self, pipe: &mut PipeReader, buffer: &mut [u8]) -> io::Result<usize> {
         loop {
             if !self.ready(pipe.as_fd(), libc::POLLIN)? {
                 return Ok(0);
@@ -94,7 +91,7 @@ impl Pipes {
         }
     }
 
-    pub fn write_all(&self, mut pipe: ChildStdin, mut data: &[u8]) -> io::Result<()> {
+    pub fn write_all(&self, mut pipe: PipeWriter, mut data: &[u8]) -> io::Result<()> {
         let fd = pipe.as_raw_fd();
         // SAFETY: `fd` is open for as long as `pipe` lives. Only this end becomes non-blocking.
         unsafe {

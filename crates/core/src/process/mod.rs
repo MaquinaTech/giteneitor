@@ -8,7 +8,7 @@
 //!   the pipes open (e.g. a hook that started a background job).
 
 use std::collections::HashMap;
-use std::io;
+use std::io::{self, PipeReader};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -144,30 +144,39 @@ impl ChildProcess<'_> {
         let launch = |error: io::Error| Failure::Launch(format!("{}: {error}", self.executable.display()));
 
         let pipes = Arc::new(Pipes::new().map_err(launch)?);
+        // Not the pipes that `Command` makes: on Windows those cannot be abandoned.
+        let (stdout, child_stdout) = io::pipe().map_err(launch)?;
+        let (stderr, child_stderr) = io::pipe().map_err(launch)?;
+        let (child_stdin, input) = match self.input {
+            Some(data) => {
+                let (child_stdin, stdin) = io::pipe().map_err(launch)?;
+                (Stdio::from(child_stdin), Some((stdin, data)))
+            }
+            None => (Stdio::null(), None),
+        };
         let mut command = Command::new(self.executable);
         command
             .args(self.arguments)
             .current_dir(self.directory)
             .env_clear()
             .envs(self.environment.iter())
-            .stdin(if self.input.is_some() { Stdio::piped() } else { Stdio::null() })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let (mut child, group) = Group::spawn(&mut command).map_err(launch)?;
+            .stdin(child_stdin)
+            .stdout(child_stdout)
+            .stderr(child_stderr);
+        let (child, group) = Group::spawn(&mut command).map_err(launch)?;
+        // It holds the child's ends of the pipes, which would never be seen to close.
+        drop(command);
 
         let (sender, events) = mpsc::channel();
-        let mut threads = Vec::with_capacity(3);
-        if let Some(stdout) = child.stdout.take() {
-            threads.push(read(stdout, pipes.clone(), sender.clone(), Event::Stdout));
-        }
-        if let Some(stderr) = child.stderr.take() {
-            threads.push(read(stderr, pipes.clone(), sender.clone(), Event::Stderr));
-        }
+        let mut threads = vec![
+            read(stdout, pipes.clone(), sender.clone(), Event::Stdout),
+            read(stderr, pipes.clone(), sender.clone(), Event::Stderr),
+        ];
         let open_pipes = threads.len();
-        if let (Some(input), Some(stdin)) = (self.input, child.stdin.take()) {
+        if let Some((stdin, data)) = input {
             let pipes = pipes.clone();
             // The child may exit without reading everything; that is not an error.
-            threads.push(spawn_thread("git-stdin", move || drop(pipes.write_all(stdin, &input))));
+            threads.push(spawn_thread("git-stdin", move || drop(pipes.write_all(stdin, &data))));
         }
         wait(child, sender.clone());
         let _subscription = cancel.subscribe(sender);
@@ -315,9 +324,7 @@ fn spawn_thread(name: &str, body: impl FnOnce() + Send + 'static) -> JoinHandle<
         .expect("the system refused to create a thread")
 }
 
-fn read<P: platform::Pipe>(
-    mut pipe: P, pipes: Arc<Pipes>, sender: Sender<Event>, event: fn(Vec<u8>) -> Event,
-) -> JoinHandle<()> {
+fn read(mut pipe: PipeReader, pipes: Arc<Pipes>, sender: Sender<Event>, event: fn(Vec<u8>) -> Event) -> JoinHandle<()> {
     spawn_thread("git-output", move || {
         let mut buffer = vec![0; 64 * 1024];
         while let Ok(count @ 1..) = pipes.read(&mut pipe, &mut buffer) {
