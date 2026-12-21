@@ -1,5 +1,5 @@
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Dialog, Diff, Page, Repo, Sidebar, Toasts } from "state.slint";
+import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Conflict, Dialog, Diff, Page, Repo, Sidebar, Toasts } from "state.slint";
 import { ClipboardState, Focus } from "state.slint";
 import { Clipboard, Splitter } from "widgets.slint";
 import { SidebarView } from "sidebar.slint";
@@ -8,7 +8,7 @@ import { AboutOverlay, DialogOverlay, ToastsOverlay } from "overlays.slint";
 import { BranchesOverlay } from "branches.slint";
 import { Strings } from "strings.slint";
 
-export { Actions, Branches, Changes, ClipboardState, Commit, Dialog, Diff, Repo, Sidebar, Strings, Theme, Toasts }
+export { Actions, Branches, Changes, ClipboardState, Commit, Conflict, Dialog, Diff, Repo, Sidebar, Strings, Theme, Toasts }
 
 export component MainWindow inherits Window {
     in-out property <length> sidebar-width: 270px;
@@ -183,7 +183,7 @@ export component MainWindow inherits Window {
     // Where there are no buttons that they could cover.
     ToastsOverlay {
         x: root.width - self.width - 14px;
-        y: root.height - self.height - 14px;
+        y: root.height - self.height - (Conflict.blocks > 0 ? 66px : 14px);
         width: self.preferred-width;
         height: self.preferred-height;
     }

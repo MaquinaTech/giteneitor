@@ -2,6 +2,7 @@ import { Button, ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
 import { Action, Actions, Changes, Detail, Diff, DiffRow, DiffRowKind, FileAction, Repo } from "state.slint";
 import { ClipboardState, Focus, FocusArea } from "state.slint";
+import { ConflictEditor } from "conflict.slint";
 import { Hint, Icon, Label, Pill, Spinner, StatusBadge } from "widgets.slint";
 
 // "+12 −3" and five blocks showing the proportion, as in a pull request.
@@ -335,28 +336,7 @@ export component DetailPane inherits Rectangle {
                 title: @tr("Folder With Its Own Repository");
                 message: @tr("Git doesn't track the files of another repository inside this one. Add the folder to .gitignore or as a submodule.");
             }
-            if Diff.detail == Detail.conflict: Hint {
-                icon: Icons.warning;
-                tint: Theme.conflict;
-                title: Diff.name;
-                message: @tr("Choose which version to keep, or edit the file and mark it as resolved.");
-                Button {
-                    text: Changes.ours-exists ? @tr("Use My Version") : @tr("Accept My Deletion");
-                    enabled: !Repo.busy;
-                    clicked => { Changes.run(FileAction.use-ours); }
-                }
-                Button {
-                    text: Changes.theirs-exists ? @tr("Use Their Version") : @tr("Accept Their Deletion");
-                    enabled: !Repo.busy;
-                    clicked => { Changes.run(FileAction.use-theirs); }
-                }
-                OpenButton { }
-                Button {
-                    text: @tr("Mark as Resolved");
-                    enabled: !Repo.busy;
-                    clicked => { Changes.run(FileAction.mark-resolved); }
-                }
-            }
+            if Diff.detail == Detail.conflict: ConflictEditor { }
             if Diff.detail == Detail.error: Hint {
                 icon: Icons.warning;
                 title: @tr("Couldn't Load the Diff");

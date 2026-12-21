@@ -52,6 +52,9 @@ export global Strings {
     pure public function still-has-markers-message() -> string {
         @tr("The <<<<<<< and >>>>>>> lines would be committed as they are.")
     }
+    pure public function changed-on-disk(name: string) -> string {
+        @tr("{} changed on disk. It was reloaded: check your choices.", name)
+    }
     pure public function mark-anyway() -> string { @tr("Mark as Resolved Anyway") }
     pure public function still-working() -> string { @tr("Git is still working") }
     pure public function still-working-message(names: string) -> string {

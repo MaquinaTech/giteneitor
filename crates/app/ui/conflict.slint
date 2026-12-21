@@ -1,0 +1,406 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { Changes, Conflict, ConflictChoice, ConflictNote, ConflictRow, ConflictRowKind, Diff, FileAction, FileStatus, Repo } from "state.slint";
+import { Hint, Icon, IconButton, Label, LinkButton, StatusBadge } from "widgets.slint";
+
+component Code inherits Text {
+    font-family: Theme.code-font;
+    font-size: Theme.code-size;
+    color: Theme.text;
+    wrap: word-wrap;
+}
+
+// One of the choices of a block.
+component ChoiceButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> chosen;
+    callback clicked;
+    height: 22px;
+    border-radius: 6px;
+    horizontal-stretch: 0;
+    background: chosen ? Theme.accent : area.has-hover ? Theme.selection : Theme.hover;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: chosen ? Theme.text : Theme.accent;
+    accessible-role: radio-button;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: chosen;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Text {
+            text: root.text;
+            color: root.chosen ? (Theme.dark ? #10243c : #ffffff) : Theme.text;
+            font-size: Theme.small;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component BlockHeader inherits HorizontalLayout {
+    in property <ConflictRow> entry;
+    property <bool> open: entry.choice == ConflictChoice.none;
+    property <string> title: @tr("Conflict {}", entry.block + 1);
+    spacing: 6px;
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            source: root.open ? Icons.warning : Icons.check-circle;
+            tint: root.open ? Theme.conflict : Theme.added;
+            size: 15px;
+        }
+    }
+    Label {
+        text: root.title;
+        font-weight: 600;
+        horizontal-stretch: 1;
+        accessible-label: root.open ? self.text : self.text + ", " + @tr("resolved");
+    }
+    if root.entry.has-base: VerticalLayout {
+        alignment: center;
+        ChoiceButton {
+            text: @tr("Show Base");
+            label: root.title + ": " + self.text;
+            chosen: root.entry.shows-base;
+            clicked => { Conflict.toggle-base(root.entry.segment); }
+        }
+    }
+    Rectangle { width: 4px; }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 3px;
+            ChoiceButton {
+                text: @tr("Mine");
+                label: root.title + ": " + self.text;
+                chosen: root.entry.choice == ConflictChoice.ours;
+                clicked => { Conflict.choose(root.entry.block, ConflictChoice.ours); }
+            }
+            ChoiceButton {
+                text: @tr("Incoming");
+                label: root.title + ": " + self.text;
+                chosen: root.entry.choice == ConflictChoice.theirs;
+                clicked => { Conflict.choose(root.entry.block, ConflictChoice.theirs); }
+            }
+            ChoiceButton {
+                text: @tr("Both");
+                label: root.title + ": " + self.text;
+                chosen: root.entry.choice == ConflictChoice.both;
+                clicked => { Conflict.choose(root.entry.block, ConflictChoice.both); }
+            }
+        }
+    }
+}
+
+component SideTitle inherits Rectangle {
+    in property <string> title;
+    in property <string> label;
+    in property <color> tint;
+    in property <bool> chosen;
+    callback clicked;
+    TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        spacing: 5px;
+        padding-left: 2px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.tint; }
+        }
+        Text { text: root.title; color: Theme.text; font-size: Theme.small; font-weight: 600; vertical-alignment: center; }
+        Label { text: root.label; color: Theme.secondary; font-size: Theme.small; horizontal-stretch: 1; }
+        if root.chosen: VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.check; size: 11px; tint: root.tint; }
+        }
+    }
+}
+
+// A line of one of the versions. Long ones take several rows; the number marks where each one starts.
+component SideLine inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    in property <string> number;
+    in property <bool> is-empty;
+    in property <color> tint;
+    in property <bool> chosen;
+    callback clicked;
+    out property <length> line-height: content.preferred-height;
+    background: tint.with-alpha(chosen ? 0.18 : 0.06);
+    accessible-role: AccessibleRole.text;
+    accessible-label: is-empty || number != "" ? title + ": " + content.text : "";
+    TouchArea { clicked => { root.clicked(); } }
+    Rectangle { x: 0px; width: root.chosen ? 3px : 1px; background: root.tint.with-alpha(root.chosen ? 1 : 0.35); }
+    Code {
+        x: 4px;
+        y: 1px;
+        width: 26px;
+        horizontal-alignment: right;
+        text: root.number;
+        color: Theme.tertiary;
+        font-size: Theme.code-size - 2px;
+        height: content.height;
+        vertical-alignment: top;
+    }
+    content := Code {
+        x: 38px;
+        y: 0px;
+        width: parent.width - 44px;
+        height: self.preferred-height;
+        text: root.is-empty ? @tr("(empty)") : root.text;
+        color: root.is-empty ? Theme.tertiary : Theme.text;
+    }
+}
+
+component Row inherits Rectangle {
+    in property <ConflictRow> entry;
+    property <length> line-height: (Theme.code-size / 1px * 1.5).round() * 1px;
+    property <length> column: (self.width - 24px - 10px) / 2;
+    property <bool> ours: entry.choice == ConflictChoice.ours || entry.choice == ConflictChoice.both;
+    property <bool> theirs: entry.choice == ConflictChoice.theirs || entry.choice == ConflictChoice.both;
+    property <bool> common: entry.kind == ConflictRowKind.common || entry.kind == ConflictRowKind.fold;
+
+    background: common ? transparent : Theme.hover;
+
+    // A layout, so that the row is as tall as what is in it.
+    VerticalLayout {
+        if root.entry.kind == ConflictRowKind.common: VerticalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+            Code { text: root.entry.left; color: Theme.secondary; min-height: root.line-height; }
+        }
+        if root.entry.kind == ConflictRowKind.fold: HorizontalLayout {
+            height: 28px;
+            padding-left: 14px;
+            alignment: start;
+            LinkButton {
+                text: @tr("{n} line without conflicts" | "{n} lines without conflicts" % root.entry.count);
+                clicked => { Conflict.unfold(root.entry.segment); }
+            }
+        }
+        if root.entry.kind == ConflictRowKind.block: Rectangle {
+            height: 38px;
+            Rectangle { y: 0px; height: 1px; background: Theme.border; }
+            BlockHeader { x: 12px; width: parent.width - 24px; entry: root.entry; }
+        }
+        if root.entry.kind == ConflictRowKind.sides: Rectangle {
+            height: 20px;
+            SideTitle {
+                x: 12px;
+                width: root.column;
+                title: @tr("Your Version");
+                label: root.entry.left;
+                tint: Theme.ahead;
+                chosen: root.ours;
+                clicked => { Conflict.choose(root.entry.block, ConflictChoice.ours); }
+            }
+            SideTitle {
+                x: 22px + root.column;
+                width: root.column;
+                title: @tr("Incoming");
+                label: root.entry.right;
+                tint: Theme.behind;
+                chosen: root.theirs;
+                clicked => { Conflict.choose(root.entry.block, ConflictChoice.theirs); }
+            }
+        }
+        // Both versions are level: their lines can be compared one by one.
+        if root.entry.kind == ConflictRowKind.lines: Rectangle {
+            height: max(root.line-height, max(left.line-height, right.line-height));
+            left := SideLine {
+                x: 12px;
+                width: root.column;
+                title: @tr("Your Version");
+                text: root.entry.left;
+                number: root.entry.left-number;
+                is-empty: root.entry.left-empty;
+                tint: Theme.ahead;
+                chosen: root.ours;
+                clicked => { Conflict.choose(root.entry.block, ConflictChoice.ours); }
+            }
+            right := SideLine {
+                x: 22px + root.column;
+                width: root.column;
+                title: @tr("Incoming");
+                text: root.entry.right;
+                number: root.entry.right-number;
+                is-empty: root.entry.right-empty;
+                tint: Theme.behind;
+                chosen: root.theirs;
+                clicked => { Conflict.choose(root.entry.block, ConflictChoice.theirs); }
+            }
+        }
+        if root.entry.kind == ConflictRowKind.base: Rectangle {
+            height: 26px;
+            SideTitle { x: 12px; width: parent.width - 24px; title: @tr("Base"); tint: Theme.tertiary; }
+        }
+        if root.entry.kind == ConflictRowKind.base-line: Rectangle {
+            height: max(root.line-height, base.line-height);
+            base := SideLine {
+                x: 12px;
+                width: parent.width - 24px;
+                title: @tr("Base");
+                text: root.entry.left;
+                number: root.entry.left-number;
+                is-empty: root.entry.left-empty;
+                tint: Theme.tertiary;
+            }
+        }
+        if root.entry.kind == ConflictRowKind.end: Rectangle {
+            height: 12px;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+        }
+    }
+}
+
+component Header inherits HorizontalLayout {
+    height: 38px;
+    padding-left: 12px;
+    padding-right: 8px;
+    spacing: 8px;
+    VerticalLayout { alignment: center; StatusBadge { status: FileStatus.conflicted; } }
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        accessible-role: AccessibleRole.text;
+        accessible-label: Diff.folder + Diff.name;
+        Label { text: Diff.folder; color: Theme.secondary; }
+        Label { text: Diff.name; font-weight: 600; }
+    }
+    if Conflict.blocks > 0: HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 56px;
+                height: 5px;
+                border-radius: 2.5px;
+                background: Theme.selection;
+                clip: true;
+                Rectangle {
+                    x: 0px;
+                    width: parent.width * Conflict.chosen / max(1, Conflict.blocks);
+                    background: Conflict.chosen == Conflict.blocks ? Theme.added : Theme.conflict;
+                }
+            }
+        }
+        Text {
+            text: @tr("{0} of {1} resolved", Conflict.chosen, Conflict.blocks);
+            color: Theme.secondary;
+            font-size: Theme.small;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            all := ContextMenuArea {
+                width: button.preferred-width;
+                height: 28px;
+                Menu {
+                    MenuItem { title: @tr("Use All of My Version"); activated => { Conflict.choose-all(ConflictChoice.ours); } }
+                    MenuItem { title: @tr("Use All of Their Version"); activated => { Conflict.choose-all(ConflictChoice.theirs); } }
+                    MenuSeparator { }
+                    MenuItem {
+                        title: @tr("Clear Choices");
+                        enabled: Conflict.chosen > 0;
+                        activated => { Conflict.choose-all(ConflictChoice.none); }
+                    }
+                }
+                button := IconButton {
+                    icon: Icons.more;
+                    label: @tr("Choose for all conflicts");
+                    clicked => { all.show({ x: 0px, y: 30px }); }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.edit;
+            label: @tr("Open in {}", Repo.editor);
+            clicked => { Changes.run(FileAction.open-editor); }
+        }
+    }
+}
+
+// Resolves a conflicted file: block by block, or whole if it has no blocks.
+export component ConflictEditor inherits VerticalLayout {
+    Header { }
+    Rectangle { height: 1px; background: Theme.border; }
+    if Conflict.blocks == 0: Hint {
+        vertical-stretch: 1;
+        icon: Icons.files;
+        tint: Theme.conflict;
+        title: @tr("Whole-File Conflict");
+        message: Conflict.note == ConflictNote.deleted-by-them ? @tr("The incoming branch deleted this file and yours changed it.")
+            : Conflict.note == ConflictNote.deleted-by-us ? @tr("Your branch deleted this file and the incoming one changed it.")
+            : Conflict.note == ConflictNote.both-deleted ? @tr("Both branches deleted this file.")
+            : @tr("This conflict has no text blocks (a binary file, or one deleted on one side). Choose which version to keep.");
+        VerticalLayout {
+            spacing: 14px;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 10px;
+                Button {
+                    text: Changes.ours-exists ? @tr("Use My Version") : @tr("Accept My Deletion");
+                    enabled: !Repo.busy;
+                    clicked => { Changes.run(FileAction.use-ours); }
+                }
+                Button {
+                    text: Changes.theirs-exists ? @tr("Use Their Version") : @tr("Accept Their Deletion");
+                    enabled: !Repo.busy;
+                    clicked => { Changes.run(FileAction.use-theirs); }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                height: 20px;
+                LinkButton {
+                    text: @tr("I Resolved It: Mark as Resolved");
+                    clicked => { Changes.run(FileAction.mark-resolved); }
+                }
+            }
+        }
+    }
+    if Conflict.blocks > 0: list := ListView {
+        vertical-stretch: 1;
+        content-y <=> Conflict.scroll-y;
+        for row in Conflict.rows: Row { entry: row; width: list.visible-width; }
+    }
+    if Conflict.blocks > 0: Rectangle { height: 1px; background: Theme.border; }
+    if Conflict.blocks > 0: HorizontalLayout {
+        padding: 10px;
+        padding-left: 14px;
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Choose a version for each block.");
+            color: Theme.secondary;
+            font-size: Theme.small;
+            wrap: word-wrap;
+            vertical-alignment: center;
+        }
+        VerticalLayout {
+            alignment: center;
+            Button {
+                text: @tr("Save and Mark Resolved");
+                primary: true;
+                enabled: Conflict.chosen == Conflict.blocks && !Repo.busy;
+                clicked => { Conflict.save(); }
+            }
+        }
+    }
+}

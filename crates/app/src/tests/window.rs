@@ -127,7 +127,7 @@ impl Screen {
 /// One test, because the interface can only be started once per process.
 #[test]
 fn the_window_works_on_real_repositories() {
-    use AccessibleRole::{Button, ListItem, Text, TextInput};
+    use AccessibleRole::{Button, ListItem, RadioButton, Text, TextInput};
     i_slint_backend_testing::init_integration_test_with_system_time();
     let root = Folder::new();
     let (work, other) = (Repo::new(&root, "work"), Repo::new(&root, "other"));
@@ -210,10 +210,22 @@ fn the_window_works_on_real_repositories() {
         other.git(&["commit", "-qam", "theirs"]);
         Command::new("git").args(["merge", "-q", "feature"]).current_dir(&other.0).output().unwrap();
         screen.click(ListItem, "a.txt, Conflicted").await;
-        screen.button("Use Their Version").await;
+        // Edited outside while it is being resolved: nothing is written until the user looks at it again.
+        let conflicted = other.read("a.txt");
+        screen.click(RadioButton, "Conflict 1: Mine").await;
+        screen.sees(Text, "1 of 1 resolved").await;
+        app.set_active(false);
+        other.write("a.txt", &format!("new\n{conflicted}"));
+        screen.button("Save and Mark Resolved").await;
+        screen.sees(Text, "a.txt changed on disk").await;
+        screen.sees(Text, "0 of 1 resolved").await;
+        assert_eq!(other.read("a.txt"), format!("new\n{conflicted}"));
+        app.set_active(true);
+        screen.click(RadioButton, "Conflict 1: Incoming").await;
+        screen.button("Save and Mark Resolved").await;
         screen.button("Complete Merge").await;
         screen.until("the merge", || other.git(&["log", "-1", "--format=%P"]).contains(' ')).await;
-        assert_eq!(other.read("a.txt"), "ours\n");
+        assert_eq!(other.read("a.txt"), "new\nours\n");
 
         // Another branch, a new one from the remote's and a merge that also has conflicts.
         screen.sees(Text, "Unpublished Branch").await;

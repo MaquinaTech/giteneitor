@@ -263,6 +263,46 @@ export global Diff {
     callback show-anyway();
 }
 
+// MARK: Conflicts
+
+export enum ConflictChoice { none, ours, theirs, both }
+export enum ConflictRowKind { common, fold, block, sides, lines, base, base-line, end }
+// Why a conflict has no blocks to choose from.
+export enum ConflictNote { no-text, deleted-by-them, deleted-by-us, both-deleted }
+
+export struct ConflictRow {
+    kind: ConflictRowKind,
+    // The part of the file and, in a conflict, the number of its block.
+    segment: int,
+    block: int,
+    choice: ConflictChoice,
+    // Folded lines.
+    count: int,
+    // Our version and theirs. A common line and the base's are on the left.
+    left: string,
+    right: string,
+    left-number: string,
+    right-number: string,
+    left-empty: bool,
+    right-empty: bool,
+    has-base: bool,
+    shows-base: bool,
+}
+
+export global Conflict {
+    in property <[ConflictRow]> rows;
+    // Blocks to choose. Without any, the whole file is chosen.
+    in property <int> blocks;
+    in property <int> chosen;
+    in property <ConflictNote> note;
+    in-out property <length> scroll-y;
+    callback choose(block: int, choice: ConflictChoice);
+    callback choose-all(choice: ConflictChoice);
+    callback unfold(segment: int);
+    callback toggle-base(segment: int);
+    callback save();
+}
+
 // MARK: Messages
 
 export enum ToastStyle { success, info, warning, error }

@@ -4,6 +4,9 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+msgid "(empty)"
+msgstr "(vacío)"
+
 msgid "Abort"
 msgstr "Abortar"
 
@@ -60,11 +63,20 @@ msgstr[1] "Y {n} archivos más"
 msgid "Applying Patches (git am)"
 msgstr "Aplicando parches (git am)"
 
+msgid "Base"
+msgstr "Base"
+
 msgid "Bigger Text"
 msgstr "Texto más grande"
 
 msgid "Binary File"
 msgstr "Archivo binario"
+
+msgid "Both"
+msgstr "Ambas"
+
+msgid "Both branches deleted this file."
+msgstr "Las dos ramas borraron este archivo."
 
 msgid "Branch names can't contain spaces or ~ ^ : ? * [ \\"
 msgstr "Los nombres de rama no pueden tener espacios ni ~ ^ : ? * [ \\"
@@ -93,11 +105,17 @@ msgstr "Elige una carpeta que contenga tus repositorios."
 msgid "Choose a Repository"
 msgstr "Elige un repositorio"
 
-msgid "Choose which version to keep, or edit the file and mark it as resolved."
-msgstr "Elige qué versión conservar, o edita el archivo y márcalo como resuelto."
+msgid "Choose a version for each block."
+msgstr "Elige una versión para cada bloque."
+
+msgid "Choose for all conflicts"
+msgstr "Elegir para todos los conflictos"
 
 msgid "Clear"
 msgstr "Borrar"
+
+msgid "Clear Choices"
+msgstr "Deshacer elecciones"
 
 msgid "Close"
 msgstr "Cerrar"
@@ -128,6 +146,9 @@ msgstr "Haciendo commit…"
 
 msgid "Complete Merge"
 msgstr "Completar merge"
+
+msgid "Conflict {}"
+msgstr "Conflicto {}"
 
 msgid "Conflicted"
 msgstr "En conflicto"
@@ -287,6 +308,12 @@ msgstr "Ayuda"
 msgid "Hide Repository"
 msgstr "Ocultar repo"
 
+msgid "I Resolved It: Mark as Resolved"
+msgstr "Ya lo resolví: marcar como resuelto"
+
+msgid "Incoming"
+msgstr "Entrante"
+
 msgid "It may be an empty file or a permissions change."
 msgstr "Puede ser un archivo vacío o un cambio de permisos."
 
@@ -333,6 +360,9 @@ msgstr "Merge de {} completado"
 
 msgid "Merging…"
 msgstr "Haciendo merge…"
+
+msgid "Mine"
+msgstr "Mía"
 
 msgid "Modified"
 msgstr "Modificado"
@@ -501,6 +531,9 @@ msgid_plural "Resolve {n} conflicted files before committing"
 msgstr[0] "Resuelve {n} archivo en conflicto antes del commit"
 msgstr[1] "Resuelve {n} archivos en conflicto antes del commit"
 
+msgid "resolved"
+msgstr "resuelto"
+
 msgid "Resolving…"
 msgstr "Resolviendo…"
 
@@ -509,6 +542,9 @@ msgstr "Resultados"
 
 msgid "Revert in Progress"
 msgstr "Revert en curso"
+
+msgid "Save and Mark Resolved"
+msgstr "Guardar y marcar resuelto"
 
 msgid "Search branches"
 msgstr "Buscar rama"
@@ -527,6 +563,9 @@ msgstr "Seleccionar todo"
 
 msgid "Show Anyway"
 msgstr "Mostrar igualmente"
+
+msgid "Show Base"
+msgstr "Mostrar base"
 
 msgid "Show in Folder"
 msgstr "Mostrar en la carpeta"
@@ -582,6 +621,9 @@ msgstr "Se hará merge de la rama elegida en tu rama actual."
 msgid "The file still has conflict markers"
 msgstr "El archivo aún tiene marcas de conflicto"
 
+msgid "The incoming branch deleted this file and yours changed it."
+msgstr "La rama entrante borró este archivo y la tuya lo cambió."
+
 msgid "The remote has {n} commit you don't have."
 msgid_plural "The remote has {n} commits you don't have."
 msgstr[0] "El remoto tiene {n} commit que no tienes."
@@ -592,6 +634,9 @@ msgstr "No se puede deshacer. Los archivos nuevos se borrarán."
 
 msgid "This change is too big to show here."
 msgstr "Este cambio es demasiado grande para mostrarlo aquí."
+
+msgid "This conflict has no text blocks (a binary file, or one deleted on one side). Choose which version to keep."
+msgstr "Este conflicto no tiene bloques de texto (archivo binario o borrado en una rama). Elige qué versión conservar."
 
 msgid "Try Again"
 msgstr "Reintentar"
@@ -614,6 +659,12 @@ msgstr "Sin preparar"
 msgid "Unstaging…"
 msgstr "Quitando de preparados…"
 
+msgid "Use All of My Version"
+msgstr "Usar toda mi versión"
+
+msgid "Use All of Their Version"
+msgstr "Usar toda la versión entrante"
+
 msgid "Use My Version"
 msgstr "Usar mi versión"
 
@@ -625,6 +676,9 @@ msgstr "Diff muy grande"
 
 msgid "View"
 msgstr "Visualización"
+
+msgid "Whole-File Conflict"
+msgstr "Conflicto de archivo completo"
 
 msgid "You have commits to push and the remote has others you don't have. Pull first."
 msgstr "Tienes commits sin subir y el remoto tiene otros que no tienes. Haz pull primero."
@@ -638,6 +692,15 @@ msgid "You have {n} commit to push."
 msgid_plural "You have {n} commits to push."
 msgstr[0] "Tienes {n} commit pendiente de subir."
 msgstr[1] "Tienes {n} commits pendientes de subir."
+
+msgid "Your branch deleted this file and the incoming one changed it."
+msgstr "Tu rama borró este archivo y la entrante lo cambió."
+
+msgid "Your Version"
+msgstr "Tu versión"
+
+msgid "{0} of {1} resolved"
+msgstr "{0} de {1} resueltos"
 
 msgid "{n} changed file"
 msgid_plural "{n} changed files"
@@ -689,6 +752,11 @@ msgid_plural "{n} lines removed"
 msgstr[0] "{n} línea quitada"
 msgstr[1] "{n} líneas quitadas"
 
+msgid "{n} line without conflicts"
+msgid_plural "{n} lines without conflicts"
+msgstr[0] "{n} línea sin conflicto"
+msgstr[1] "{n} líneas sin conflicto"
+
 msgid "{n} mo ago"
 msgid_plural "{n} mos ago"
 msgstr[0] "hace {n} mes"
@@ -718,6 +786,9 @@ msgid "{n} yr ago"
 msgid_plural "{n} yrs ago"
 msgstr[0] "hace {n} año"
 msgstr[1] "hace {n} años"
+
+msgid "{} changed on disk. It was reloaded: check your choices."
+msgstr "{} cambió en el disco. Se ha recargado: revisa tus elecciones."
 
 msgid "{} d ago"
 msgstr "hace {} d"

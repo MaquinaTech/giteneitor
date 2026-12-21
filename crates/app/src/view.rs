@@ -5,13 +5,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use giteneitor_core::{Branch, ChangeKind, FileChange, Operation as GitOperation};
+use giteneitor_core::{Branch, ChangeKind, Choice as Side, ConflictKind, FileChange, Operation as GitOperation};
 use slint::{ComponentHandle, Global, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
 use crate::app::App;
 use crate::branches::{Choice, age};
+use crate::conflict::Conflict as OpenConflict;
 use crate::document::{Document, Kind, Selection, displayed};
 use crate::repo::{DiffState, Item, LoadedDiff, RepoModel, folder_of};
+use crate::tasks::spawn;
 use crate::ui::*;
 
 /// Files drawn per section: a huge untracked tree would otherwise make the list slow.
@@ -113,6 +115,9 @@ pub struct View {
     history: Rc<VecModel<SharedString>>,
     toasts: Rc<VecModel<ToastRow>>,
     diff: Rc<DiffModel>,
+    conflict: Rc<VecModel<ConflictRow>>,
+    /// The conflict that `conflict` has the rows of, and its version.
+    drawn: RefCell<Option<(Rc<OpenConflict>, u32)>>,
     /// The file whose diff is on screen, to go back to the top when it is another one.
     shown: RefCell<Option<(PathBuf, Item)>>,
 }
@@ -126,6 +131,8 @@ impl View {
             history: Rc::default(),
             toasts: Rc::default(),
             diff: Rc::default(),
+            conflict: Rc::default(),
+            drawn: RefCell::default(),
             shown: RefCell::default(),
         };
         window.global::<Sidebar>().set_rows(ModelRc::from(view.sidebar.clone()));
@@ -133,6 +140,7 @@ impl View {
         window.global::<Changes>().set_rows(ModelRc::from(view.changes.clone()));
         window.global::<Commit>().set_history(ModelRc::from(view.history.clone()));
         window.global::<Toasts>().set_rows(ModelRc::from(view.toasts.clone()));
+        window.global::<Conflict>().set_rows(ModelRc::from(view.conflict.clone()));
         window.global::<Diff>().set_rows(ModelRc::from(view.diff.clone()));
         view
     }
@@ -149,7 +157,9 @@ impl View {
             self.render_changes(&repo, &window);
             self.render_commit(app, &repo, &window);
             self.render_diff(&repo, &window);
+            self.render_conflict(&repo, &window);
         } else {
+            self.draw_conflict(None);
             self.diff.show(None, Selection::default());
         }
     }
@@ -391,8 +401,8 @@ impl View {
         let detail = match (&selected, &*repo.diff.borrow()) {
             (None, _) if repo.selected.borrow().items.len() > 1 => Detail::SeveralFiles,
             (None, _) => Detail::Nothing,
-            (Some((change, _)), _) if change.is_conflicted() => Detail::Conflict,
             (Some((change, _)), _) if change.is_directory() => Detail::NestedRepository,
+            (_, DiffState::Conflict(_) | DiffState::WholeConflict) => Detail::Conflict,
             (_, DiffState::Error(error)) => {
                 diff.set_error(error.into());
                 Detail::Error
@@ -450,6 +460,41 @@ impl View {
         }
         let selection = loaded.map(|loaded| loaded.selection.get()).unwrap_or_default();
         self.diff.show(document.filter(|_| detail == Detail::Lines), selection);
+    }
+
+    // MARK: Conflicts
+
+    fn render_conflict(&self, repo: &RepoModel, window: &MainWindow) {
+        let ui = window.global::<Conflict>();
+        let conflict = repo.open_conflict();
+        ui.set_blocks(conflict.as_ref().map_or(0, |conflict| conflict.count()) as i32);
+        ui.set_chosen(conflict.as_ref().map_or(0, |conflict| conflict.chosen()) as i32);
+        let kind = repo.selected_change().and_then(|(change, _)| change.conflict);
+        ui.set_note(match kind {
+            Some(ConflictKind::DeletedByThem) => ConflictNote::DeletedByThem,
+            Some(ConflictKind::DeletedByUs) => ConflictNote::DeletedByUs,
+            Some(ConflictKind::BothDeleted) => ConflictNote::BothDeleted,
+            _ => ConflictNote::NoText,
+        });
+        if self.draw_conflict(conflict) {
+            ui.set_scroll_y(0.0);
+        }
+    }
+
+    /// Makes the rows again only if there is something new in them. `true` if it is another file.
+    fn draw_conflict(&self, conflict: Option<Rc<OpenConflict>>) -> bool {
+        let next = conflict.map(|conflict| (conflict.clone(), conflict.version()));
+        let mut drawn = self.drawn.borrow_mut();
+        let (is_same_file, is_same) = match (&*drawn, &next) {
+            (Some((old, before)), Some((new, now))) => (Rc::ptr_eq(old, new), Rc::ptr_eq(old, new) && before == now),
+            (None, None) => (true, true),
+            _ => (false, false),
+        };
+        if !is_same {
+            sync(&self.conflict, next.as_ref().map(|(conflict, _)| conflict.rows()).unwrap_or_default());
+            *drawn = next;
+        }
+        !is_same_file
     }
 
     // MARK: Messages
@@ -775,6 +820,33 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
         if let Some(loaded) = app.selected_repo().and_then(|repo| repo.loaded_diff()) {
             loaded.show_all.set(true);
             app.changed();
+        }
+    });
+
+    /// Changes the open conflict and draws it.
+    macro_rules! on_conflict {
+        ($callback:ident, |$conflict:ident $(, $argument:ident)*| $body:expr) => {
+            on!(Conflict, $callback, |app $(, $argument)*| {
+                if let Some($conflict) = app.selected_repo().and_then(|repo| repo.open_conflict()) {
+                    $body;
+                    app.changed();
+                }
+            });
+        };
+    }
+    let side = |choice| match choice {
+        ConflictChoice::None => None,
+        ConflictChoice::Ours => Some(Side::Ours),
+        ConflictChoice::Theirs => Some(Side::Theirs),
+        ConflictChoice::Both => Some(Side::Both),
+    };
+    on_conflict!(on_choose, |conflict, block, choice| conflict.choose(block as usize, side(choice)));
+    on_conflict!(on_choose_all, |conflict, choice| conflict.choose_all(side(choice)));
+    on_conflict!(on_unfold, |conflict, segment| conflict.unfold(segment as usize));
+    on_conflict!(on_toggle_base, |conflict, segment| conflict.toggle_base(segment as usize));
+    on!(Conflict, on_save, |app| {
+        if let Some(repo) = app.selected_repo() {
+            spawn(async move { repo.save_conflict().await });
         }
     });
 

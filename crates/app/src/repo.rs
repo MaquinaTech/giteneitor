@@ -1,7 +1,7 @@
 //! Live state of a repository and its operations.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -14,6 +14,7 @@ use giteneitor_core::{
 };
 
 use crate::app::{App, Question};
+use crate::conflict::Conflict;
 use crate::document::{Document, Selection};
 use crate::tasks::{Queue, Signal, blocking, sleep, spawn};
 use crate::ui::{Activity, Strings, ToastStyle};
@@ -41,6 +42,9 @@ pub enum DiffState {
     Loading,
     Error(String),
     Loaded(Rc<LoadedDiff>),
+    Conflict(Rc<Conflict>),
+    /// A conflict without text to choose from.
+    WholeConflict,
 }
 
 pub struct LoadedDiff {
@@ -80,6 +84,8 @@ pub struct RepoModel {
     pub branches_loaded: Cell<bool>,
     pub selected: RefCell<Selected>,
     pub diff: RefCell<DiffState>,
+    /// The conflicts that were opened, by path: what was chosen is kept while other files are looked at.
+    conflicts: RefCell<HashMap<String, Rc<Conflict>>>,
     pub message: RefCell<String>,
     /// The recent message shown while going through them with the arrows.
     history_index: Cell<Option<usize>>,
@@ -125,6 +131,7 @@ impl RepoModel {
             branches_loaded: Cell::default(),
             selected: RefCell::default(),
             diff: RefCell::default(),
+            conflicts: RefCell::default(),
             message: RefCell::default(),
             history_index: Cell::default(),
             ignored: RefCell::default(),
@@ -507,6 +514,7 @@ impl RepoModel {
             let is_valid = if item.staged { in_staged } else { in_unstaged };
             Some(Item { path: item.path.clone(), staged: item.staged == is_valid })
         };
+        self.conflicts.borrow_mut().retain(|path, _| status.conflicted().any(|change| change.path == *path));
         let selected = self.selected.borrow().clone();
         let mut items: Vec<Item> = Vec::new();
         for item in selected.items.iter().filter_map(follow) {
@@ -529,6 +537,7 @@ impl RepoModel {
     pub fn deselected(&self) {
         self.diff_request.set(self.diff_request.get() + 1);
         *self.diff.borrow_mut() = DiffState::Nothing;
+        self.conflicts.borrow_mut().retain(|_, conflict| conflict.chosen() > 0);
         self.branches.take();
         self.branches_loaded.set(false);
     }
@@ -536,12 +545,16 @@ impl RepoModel {
     fn load_diff(self: &Rc<Self>) {
         let request = self.diff_request.get() + 1;
         self.diff_request.set(request);
-        let selected = self.selected_change().filter(|(change, _)| !change.is_conflicted() && !change.is_directory());
+        let selected = self.selected_change().filter(|(change, _)| !change.is_directory());
         let Some((change, staged)) = selected.filter(|_| self.is_selected()) else {
             *self.diff.borrow_mut() = DiffState::Nothing;
             self.changed();
             return;
         };
+        if change.is_conflicted() {
+            self.load_conflict(change.path, request);
+            return;
+        }
         let item = Item { path: change.path.clone(), staged };
         let previous = match &*self.diff.borrow() {
             DiffState::Loaded(loaded) if loaded.item == item => Some(loaded.clone()),
@@ -587,6 +600,40 @@ impl RepoModel {
             };
             this.changed();
         });
+    }
+
+    fn load_conflict(self: &Rc<Self>, path: String, request: u64) {
+        let known = self.conflicts.borrow().get(&path).cloned();
+        *self.diff.borrow_mut() = known.clone().map_or(DiffState::Loading, DiffState::Conflict);
+        let this = self.clone();
+        spawn(async move {
+            let file = this.path.join(&path);
+            // Text that is not UTF-8 is resolved as a whole: it could not be written back as it was.
+            let text = blocking(move || fs::read(file).ok().and_then(|data| String::from_utf8(data).ok())).await;
+            if this.diff_request.get() != request {
+                return;
+            }
+            let is_same = known.as_ref().is_some_and(|known| Some(&known.original) == text.as_ref());
+            let conflict = if is_same { known.clone() } else { text.and_then(Conflict::new).map(Rc::new) };
+            if let (Some(app), true) = (this.app(), !is_same && known.is_some_and(|known| known.chosen() > 0)) {
+                let message = app.text(|strings| strings.invoke_changed_on_disk(file_name(&path).into()));
+                app.toast(ToastStyle::Warning, message, None, None);
+            }
+            match &conflict {
+                Some(conflict) => drop(this.conflicts.borrow_mut().insert(path, conflict.clone())),
+                None => drop(this.conflicts.borrow_mut().remove(&path)),
+            }
+            *this.diff.borrow_mut() = conflict.map_or(DiffState::WholeConflict, DiffState::Conflict);
+            this.changed();
+        });
+        self.changed();
+    }
+
+    pub fn open_conflict(&self) -> Option<Rc<Conflict>> {
+        match &*self.diff.borrow() {
+            DiffState::Conflict(conflict) => Some(conflict.clone()),
+            _ => None,
+        }
     }
 
     pub fn loaded_diff(&self) -> Option<Rc<LoadedDiff>> {
@@ -877,6 +924,34 @@ impl RepoModel {
         self.perform(Activity::Resolving, move |repository| repository.resolve(&path, side)).await;
     }
 
+    /// Writes the chosen versions and marks the file as resolved. If it changed on disk since it was read nothing is
+    /// written: it is read again for the user to check the choices.
+    pub async fn save_conflict(self: &Rc<Self>) {
+        let (Some(conflict), Some((change, _))) = (self.open_conflict(), self.selected_change()) else { return };
+        let Some(text) = conflict.resolved().filter(|_| !self.is_busy()) else { return };
+        let (path, file, original) = (change.path.clone(), self.path.join(&change.path), conflict.original.clone());
+        let saved = self.perform(Activity::Resolving, move |repository| {
+            if fs::read(&file).ok().as_deref() != Some(original.as_bytes()) {
+                return Ok(Ok(false));
+            }
+            // In place, so an executable script is still executable.
+            if let Err(error) = fs::write(&file, text) {
+                return Ok(Err(error.to_string()));
+            }
+            repository.stage(&[&path])?;
+            Ok(Ok(true))
+        });
+        match saved.await {
+            Some(Ok(false)) => self.load_diff(),
+            Some(Err(error)) => {
+                if let Some(app) = self.app() {
+                    app.toast(ToastStyle::Error, format!("{}: {error}", change.path), None, None);
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// Marks a conflict as resolved. If the file still has markers, asks first.
     pub async fn mark_resolved(self: &Rc<Self>, path: String) {
         let Some(app) = self.app() else { return };
@@ -951,6 +1026,10 @@ impl RepoModel {
 /// The folder of a repository path, or `""` for the root.
 pub fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
 fn is_image(file: &Path) -> bool {
