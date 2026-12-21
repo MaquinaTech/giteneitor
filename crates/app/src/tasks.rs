@@ -77,30 +77,40 @@ impl Signal {
 /// Lets the tasks that `enter` it go through one at a time, in order.
 #[derive(Default)]
 pub struct Queue {
-    busy: Cell<bool>,
-    waiting: RefCell<VecDeque<Waker>>,
+    last: Cell<u64>,
+    /// The tasks in the queue. The first one has the turn.
+    tickets: RefCell<VecDeque<u64>>,
+    waiting: RefCell<Vec<Waker>>,
 }
 
-pub struct Turn(Rc<Queue>);
+/// A place in the queue, left when it is dropped, even while it waits.
+pub struct Turn {
+    queue: Rc<Queue>,
+    ticket: u64,
+}
 
 impl Queue {
     pub async fn enter(self: &Rc<Self>) -> Turn {
+        let ticket = self.last.get() + 1;
+        self.last.set(ticket);
+        self.tickets.borrow_mut().push_back(ticket);
+        let turn = Turn { queue: self.clone(), ticket };
         poll_fn(|context| {
-            if !self.busy.replace(true) {
+            if self.tickets.borrow().front() == Some(&ticket) {
                 return Poll::Ready(());
             }
-            self.waiting.borrow_mut().push_back(context.waker().clone());
+            self.waiting.borrow_mut().push(context.waker().clone());
             Poll::Pending
         })
         .await;
-        Turn(self.clone())
+        turn
     }
 }
 
 impl Drop for Turn {
     fn drop(&mut self) {
-        self.0.busy.set(false);
-        if let Some(waker) = self.0.waiting.borrow_mut().pop_front() {
+        self.queue.tickets.borrow_mut().retain(|ticket| *ticket != self.ticket);
+        for waker in self.queue.waiting.take() {
             waker.wake();
         }
     }

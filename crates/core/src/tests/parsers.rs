@@ -146,9 +146,6 @@ fn branches_local_and_remote() {
     assert!(branches[1].upstream_gone);
     let remote = &branches[2];
     assert!(remote.is_remote() && remote.remote() == Some("origin") && remote.local_name() == "main");
-    let protected = ProtectedBranches::default();
-    assert!(protected.contains(remote.local_name()) && protected.contains("master"));
-    assert!(!protected.contains(current.local_name()));
     assert!(FORMAT.contains("%00") && !FORMAT.contains(' '));
 }
 

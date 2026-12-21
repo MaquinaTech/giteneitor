@@ -98,10 +98,8 @@ thread_local! {
 }
 
 impl App {
-    pub fn start(window: &MainWindow) -> Rc<Self> {
-        // Diagnostics: GITENEITOR_ROOT=/folder/with/repos shows only those repositories, and neither reads nor writes
-        // the user's preferences.
-        let root = std::env::var("GITENEITOR_ROOT").ok();
+    /// With a `root` it shows only the repositories in that folder, and neither reads nor writes the user's preferences.
+    pub fn start(window: &MainWindow, root: Option<String>) -> Rc<Self> {
         let storage = root.is_none().then(Storage::standard);
         let settings = match (&storage, root) {
             (Some(storage), _) => Settings::load(&storage.settings),

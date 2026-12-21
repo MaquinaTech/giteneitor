@@ -1457,6 +1457,7 @@ name = "giteneitor"
 version = "0.1.0"
 dependencies = [
  "giteneitor-core",
+ "i-slint-backend-testing",
  "rfd",
  "serde",
  "serde_json",

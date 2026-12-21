@@ -25,7 +25,7 @@ mod weburl;
 #[cfg(test)]
 mod tests;
 
-pub use branch::{Branch, ProtectedBranches};
+pub use branch::Branch;
 pub use conflict::{Choice, ConflictBlock, ConflictFile, Segment};
 pub use diff::{DiffHunk, DiffLine, FileDiff, LineKind, parse_diff};
 pub use discovery::{DiscoveredRepo, scan, scan_roots};

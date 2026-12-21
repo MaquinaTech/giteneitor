@@ -3,3 +3,625 @@ msgstr ""
 "Language: es\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid "Abort"
+msgstr "Abortar"
+
+msgid "Abort the operation in progress?"
+msgstr "¿Abortar la operación en curso?"
+
+msgid "Aborted"
+msgstr "Abortado"
+
+msgid "Aborting…"
+msgstr "Abortando…"
+
+msgid "Abort…"
+msgstr "Abortar…"
+
+msgid "About Giteneitor"
+msgstr "Acerca de Giteneitor"
+
+msgid "Accept My Deletion"
+msgstr "Aceptar mi borrado"
+
+msgid "Accept Their Deletion"
+msgstr "Aceptar su borrado"
+
+msgid "Actual Size"
+msgstr "Tamaño real"
+
+msgid "Add a folder that contains your git repositories. Each subfolder becomes a group."
+msgstr "Añade una carpeta que contenga tus repositorios git. Cada subcarpeta se convierte en un grupo."
+
+msgid "Add Folder…"
+msgstr "Añadir carpeta…"
+
+msgid "Add to Favorites"
+msgstr "Añadir a favoritos"
+
+msgid "Added"
+msgstr "Añadido"
+
+msgid "Added:"
+msgstr "Añadida:"
+
+msgid "All Clean"
+msgstr "Todo limpio"
+
+msgid "And {n} more file"
+msgid_plural "And {n} more files"
+msgstr[0] "Y {n} archivo más"
+msgstr[1] "Y {n} archivos más"
+
+msgid "Applying Patches (git am)"
+msgstr "Aplicando parches (git am)"
+
+msgid "Bigger Text"
+msgstr "Texto más grande"
+
+msgid "Binary File"
+msgstr "Archivo binario"
+
+msgid "Branch {} published"
+msgstr "Rama {} publicada"
+
+msgid "Branches Have Diverged"
+msgstr "Rama divergida"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Cherry-Pick in Progress"
+msgstr "Cherry-pick en curso"
+
+msgid "Choose a folder that contains your repositories."
+msgstr "Elige una carpeta que contenga tus repositorios."
+
+msgid "Choose a Repository"
+msgstr "Elige un repositorio"
+
+msgid "Choose which version to keep, or edit the file and mark it as resolved."
+msgstr "Elige qué versión conservar, o edita el archivo y márcalo como resuelto."
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Commit"
+msgstr "Commit"
+
+msgid "Commit ({})"
+msgstr "Commit ({})"
+
+msgid "Commit All"
+msgstr "Commit de todo"
+
+msgid "Commit and Push"
+msgstr "Commit y push"
+
+msgid "Commit message"
+msgstr "Mensaje del commit"
+
+msgid "Commits Ready to Push"
+msgstr "Commits listos para subir"
+
+msgid "Committed"
+msgstr "Commit hecho"
+
+msgid "Committing…"
+msgstr "Haciendo commit…"
+
+msgid "Complete Merge"
+msgstr "Completar merge"
+
+msgid "Conflicted"
+msgstr "En conflicto"
+
+msgid "Conflicts"
+msgstr "Conflictos"
+
+msgid "Conflicts resolved"
+msgstr "Conflictos resueltos"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Continue Cherry-Pick"
+msgstr "Continuar cherry-pick"
+
+msgid "Continue Rebase"
+msgstr "Continuar rebase"
+
+msgid "Continue Revert"
+msgstr "Continuar revert"
+
+msgid "Continuing…"
+msgstr "Continuando…"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Copied Without Changes"
+msgstr "Copiado sin cambios"
+
+msgid "Copy"
+msgstr "Copiar"
+
+msgid "Copy Path"
+msgstr "Copiar ruta"
+
+msgid "Copy Paths"
+msgstr "Copiar rutas"
+
+msgid "Could not open {}."
+msgstr "No se pudo abrir {}."
+
+msgid "Couldn't Load the Diff"
+msgstr "No se pudo cargar el diff"
+
+msgid "Couldn't Read the Repository"
+msgstr "No se pudo leer el repositorio"
+
+msgid "Create files and make the first commit."
+msgstr "Crea archivos y haz el primer commit."
+
+msgid "Create Pull Request"
+msgstr "Crear pull request"
+
+msgid "Cut"
+msgstr "Cortar"
+
+msgid "Deleted"
+msgstr "Borrado"
+
+msgid "Detached HEAD"
+msgstr "HEAD desacoplado"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Diff Too Large"
+msgstr "Diff demasiado grande"
+
+msgid "Discard"
+msgstr "Descartar"
+
+msgid "Discard changes in {n} file?"
+msgid_plural "Discard changes in {n} files?"
+msgstr[0] "¿Descartar {n} archivo?"
+msgstr[1] "¿Descartar {n} archivos?"
+
+msgid "Discard Changes…"
+msgstr "Descartar cambios…"
+
+msgid "Discard the changes to {}?"
+msgstr "¿Descartar los cambios de {}?"
+
+msgid "Discarding…"
+msgstr "Descartando…"
+
+msgid "Done"
+msgstr "Hecho"
+
+msgid "Every change goes in: {n} file"
+msgid_plural "Every change goes in: {n} files"
+msgstr[0] "Entrarán todos los cambios: {n} archivo"
+msgstr[1] "Entrarán todos los cambios: {n} archivos"
+
+msgid "Favorites"
+msgstr "Favoritos"
+
+msgid "Fetch"
+msgstr "Fetch"
+
+msgid "Fetch All"
+msgstr "Fetch en todos"
+
+msgid "Fetch complete"
+msgstr "Fetch completado"
+
+msgid "Fetch failed in {n} repository"
+msgid_plural "Fetch failed in {n} repositories"
+msgstr[0] "El fetch falló en {n} repo"
+msgstr[1] "El fetch falló en {n} repos"
+
+msgid "Fetched {n} repository"
+msgid_plural "Fetched {n} repositories"
+msgstr[0] "Fetch completado en {n} repo"
+msgstr[1] "Fetch completado en {n} repos"
+
+msgid "Fetching…"
+msgstr "Haciendo fetch…"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "Filter repositories or branches"
+msgstr "Filtrar repos o ramas"
+
+msgid "Finish or abort the operation in progress to commit"
+msgstr "Termina o aborta la operación en curso para hacer commit"
+
+msgid "Folder With Its Own Repository"
+msgstr "Carpeta con su propio repositorio"
+
+msgid "from {}"
+msgstr "desde {}"
+
+msgid "Git doesn't track the files of another repository inside this one. Add the folder to .gitignore or as a submodule."
+msgstr "Git no sigue los archivos de otro repositorio dentro de este. Añade la carpeta al .gitignore o como submódulo."
+
+msgid "Git is still working"
+msgstr "Git sigue trabajando"
+
+msgid "Help"
+msgstr "Ayuda"
+
+msgid "Hide Repository"
+msgstr "Ocultar repo"
+
+msgid "It may be an empty file or a permissions change."
+msgstr "Puede ser un archivo vacío o un cambio de permisos."
+
+msgid "Its remote branch was deleted, for example after its pull request was merged. Switch to another branch to go on."
+msgstr "Su rama remota se borró, por ejemplo al fusionar su pull request. Cambia a otra rama para seguir."
+
+msgid "Its remote branch was deleted, for example after its pull request was merged. {n} commit is on no remote branch: push to publish the branch again, or switch to another branch."
+msgid_plural "Its remote branch was deleted, for example after its pull request was merged. {n} commits are on no remote branch: push to publish the branch again, or switch to another branch."
+msgstr[0] "Su rama remota se borró, por ejemplo al fusionar su pull request. {n} commit no está en ninguna rama remota: haz push para volver a publicar la rama o cambia a otra rama."
+msgstr[1] "Su rama remota se borró, por ejemplo al fusionar su pull request. {n} commits no están en ninguna rama remota: haz push para volver a publicar la rama o cambia a otra rama."
+
+msgid "Length of the first line"
+msgstr "Longitud de la primera línea"
+
+msgid "Look for Repositories Again"
+msgstr "Volver a buscar repos"
+
+msgid "Look for repositories again"
+msgstr "Volver a buscar repos"
+
+msgid "Mark as Resolved"
+msgstr "Marcar como resuelto"
+
+msgid "Mark as Resolved Anyway"
+msgstr "Marcar como resuelto igualmente"
+
+msgid "Merge in Progress"
+msgstr "Merge en curso"
+
+msgid "Modified"
+msgstr "Modificado"
+
+msgid "More"
+msgstr "Más"
+
+msgid "New"
+msgstr "Nuevo"
+
+msgid "New Changes on the Remote"
+msgstr "Hay cambios nuevos en el remoto"
+
+msgid "No branch is checked out. Switch to a branch to commit on it."
+msgstr "No hay ninguna rama activa. Cambia a una rama para hacer commits en ella."
+
+msgid "No Commits Yet"
+msgstr "Aún no hay commits"
+
+msgid "No Content Changes"
+msgstr "Sin diferencias de contenido"
+
+msgid "No local changes and up to date with the remote."
+msgstr "Sin cambios locales y al día con el remoto."
+
+msgid "No Repositories"
+msgstr "No hay repositorios"
+
+msgid "No repository or branch matches “{}”"
+msgstr "Ningún repo ni rama coincide con «{}»"
+
+msgid "Nothing staged. Resolve the conflicts to continue."
+msgstr "Nada preparado. Resuelve los conflictos para continuar."
+
+msgid "Nothing staged: the commit will include every change. Check ○ to pick files."
+msgstr "Nada preparado: el commit incluirá todos los cambios. Marca ○ para elegir archivos."
+
+msgid "Only the File Mode Changed"
+msgstr "Solo cambiaron los permisos"
+
+msgid "Open in Browser"
+msgstr "Abrir en el navegador"
+
+msgid "Open in {}"
+msgstr "Abrir en {}"
+
+msgid "Open on {}"
+msgstr "Abrir en {}"
+
+msgid "Other"
+msgstr "Otros"
+
+msgid "Partially staged"
+msgstr "Preparado en parte"
+
+msgid "Paste"
+msgstr "Pegar"
+
+msgid "Protected branch: pushing asks for confirmation"
+msgstr "Rama protegida: el push pide confirmación"
+
+msgid "Publish"
+msgstr "Publicar"
+
+msgid "Publish Branch"
+msgstr "Publicar rama"
+
+msgid "Publish it to be able to open a pull request."
+msgstr "Publícala para poder abrir un pull request."
+
+msgid "Publishing branch…"
+msgstr "Publicando rama…"
+
+msgid "Pull"
+msgstr "Pull"
+
+msgid "Pull complete"
+msgstr "Pull completado"
+
+msgid "Pull {}"
+msgstr "Pull {}"
+
+msgid "Pulling…"
+msgstr "Haciendo pull…"
+
+msgid "Push"
+msgstr "Push"
+
+msgid "Push complete"
+msgstr "Push completado"
+
+msgid "Push to the protected branch “{}”?"
+msgstr "¿Hacer push a la rama protegida «{}»?"
+
+msgid "Push {}"
+msgstr "Push {}"
+
+msgid "Pushing…"
+msgstr "Haciendo push…"
+
+msgid "Quit Giteneitor"
+msgstr "Salir de Giteneitor"
+
+msgid "Quit Now"
+msgstr "Salir ahora"
+
+msgid "Quit When Finished"
+msgstr "Salir al terminar"
+
+msgid "Rebase in Progress"
+msgstr "Rebase en curso"
+
+msgid "Recent messages (↑ in the empty field)"
+msgstr "Mensajes recientes (↑ en el campo vacío)"
+
+msgid "Refresh"
+msgstr "Actualizar"
+
+msgid "Remote Branch Deleted"
+msgstr "Rama remota borrada"
+
+msgid "remote branch deleted"
+msgstr "rama remota borrada"
+
+msgid "Remove from Favorites"
+msgstr "Quitar de favoritos"
+
+msgid "Removed:"
+msgstr "Quitada:"
+
+msgid "Renamed"
+msgstr "Renombrado"
+
+msgid "Renamed Without Changes"
+msgstr "Renombrado sin cambios"
+
+msgid "Repository"
+msgstr "Repositorio"
+
+msgid "Resolve {n} conflicted file before committing"
+msgid_plural "Resolve {n} conflicted files before committing"
+msgstr[0] "Resuelve {n} archivo en conflicto antes del commit"
+msgstr[1] "Resuelve {n} archivos en conflicto antes del commit"
+
+msgid "Resolving…"
+msgstr "Resolviendo…"
+
+msgid "Results"
+msgstr "Resultados"
+
+msgid "Revert in Progress"
+msgstr "Revert en curso"
+
+msgid "Select a File"
+msgstr "Selecciona un archivo"
+
+msgid "Select a repository in the sidebar."
+msgstr "Selecciona un repositorio en la barra lateral."
+
+msgid "Select All"
+msgstr "Seleccionar todo"
+
+msgid "Show Anyway"
+msgstr "Mostrar igualmente"
+
+msgid "Show in Folder"
+msgstr "Mostrar en la carpeta"
+
+msgid "Smaller Text"
+msgstr "Texto más pequeño"
+
+msgid "Space stages or unstages the file. So does a double-click."
+msgstr "Espacio prepara o quita el archivo. Doble clic también."
+
+msgid "Space stages or unstages them. Right-click for more actions."
+msgstr "Espacio para preparar o quitar. Clic derecho para más acciones."
+
+msgid "Stage"
+msgstr "Preparar"
+
+msgid "Stage All"
+msgstr "Preparar todo"
+
+msgid "Staged"
+msgstr "Preparado"
+
+msgid "Staged for Commit"
+msgstr "Preparados para el commit"
+
+msgid "Staging…"
+msgstr "Preparando…"
+
+msgid "Still running in {}. Quitting now could leave the operation half done."
+msgstr "Aún en marcha en {}. Si sales ahora, la operación puede quedar a medias."
+
+msgid "Stop git and everything it started"
+msgstr "Detener git y todo lo que haya iniciado"
+
+msgid "The <<<<<<< and >>>>>>> lines would be committed as they are."
+msgstr "Las líneas <<<<<<< y >>>>>>> irían al commit tal cual."
+
+msgid "The branch goes back to how it was before it started. Conflict resolutions made so far are lost."
+msgstr "La rama vuelve a como estaba antes de empezar. Se perderán las resoluciones de conflictos hechas hasta ahora."
+
+msgid "The file still has conflict markers"
+msgstr "El archivo aún tiene marcas de conflicto"
+
+msgid "The remote has {n} commit you don't have."
+msgid_plural "The remote has {n} commits you don't have."
+msgstr[0] "El remoto tiene {n} commit que no tienes."
+msgstr[1] "El remoto tiene {n} commits que no tienes."
+
+msgid "This can't be undone. New files will be deleted."
+msgstr "No se puede deshacer. Los archivos nuevos se borrarán."
+
+msgid "This change is too big to show here."
+msgstr "Este cambio es demasiado grande para mostrarlo aquí."
+
+msgid "Try Again"
+msgstr "Reintentar"
+
+msgid "Type changed"
+msgstr "Tipo cambiado"
+
+msgid "Unpublished Branch"
+msgstr "Rama sin publicar"
+
+msgid "Unstage"
+msgstr "Quitar de preparados"
+
+msgid "Unstage All"
+msgstr "Quitar todo"
+
+msgid "Unstaged"
+msgstr "Sin preparar"
+
+msgid "Unstaging…"
+msgstr "Quitando de preparados…"
+
+msgid "Use My Version"
+msgstr "Usar mi versión"
+
+msgid "Use Their Version"
+msgstr "Usar la versión entrante"
+
+msgid "Very Large Diff"
+msgstr "Diff muy grande"
+
+msgid "View"
+msgstr "Visualización"
+
+msgid "You have commits to push and the remote has others you don't have. Pull first."
+msgstr "Tienes commits sin subir y el remoto tiene otros que no tienes. Haz pull primero."
+
+msgid "You have {n} commit on a protected branch. Push it through a feature branch."
+msgid_plural "You have {n} commits on a protected branch. Push them through a feature branch."
+msgstr[0] "Tienes {n} commit en una rama protegida. Súbelo mediante una rama de feature."
+msgstr[1] "Tienes {n} commits en una rama protegida. Súbelos mediante una rama de feature."
+
+msgid "You have {n} commit to push."
+msgid_plural "You have {n} commits to push."
+msgstr[0] "Tienes {n} commit pendiente de subir."
+msgstr[1] "Tienes {n} commits pendientes de subir."
+
+msgid "{n} changed file"
+msgid_plural "{n} changed files"
+msgstr[0] "{n} archivo con cambios"
+msgstr[1] "{n} archivos con cambios"
+
+msgid "{n} commit to pull"
+msgid_plural "{n} commits to pull"
+msgstr[0] "{n} commit por bajar"
+msgstr[1] "{n} commits por bajar"
+
+msgid "{n} commit to push"
+msgid_plural "{n} commits to push"
+msgstr[0] "{n} commit por subir"
+msgstr[1] "{n} commits por subir"
+
+msgid "{n} conflict to resolve"
+msgid_plural "{n} conflicts to resolve"
+msgstr[0] "{n} conflicto por resolver"
+msgstr[1] "{n} conflictos por resolver"
+
+msgid "{n} file"
+msgid_plural "{n} files"
+msgstr[0] "{n} archivo"
+msgstr[1] "{n} archivos"
+
+msgid "{n} file selected"
+msgid_plural "{n} files selected"
+msgstr[0] "{n} archivo seleccionado"
+msgstr[1] "{n} archivos seleccionados"
+
+msgid "{n} line"
+msgid_plural "{n} lines"
+msgstr[0] "{n} línea"
+msgstr[1] "{n} líneas"
+
+msgid "{n} line added"
+msgid_plural "{n} lines added"
+msgstr[0] "{n} línea añadida"
+msgstr[1] "{n} líneas añadidas"
+
+msgid "{n} line removed"
+msgid_plural "{n} lines removed"
+msgstr[0] "{n} línea quitada"
+msgstr[1] "{n} líneas quitadas"
+
+msgid "{n} nested repository was left out"
+msgid_plural "{n} nested repositories were left out"
+msgstr[0] "Se ha dejado fuera {n} repositorio anidado"
+msgstr[1] "Se han dejado fuera {n} repositorios anidados"
+
+msgid "{n} repository"
+msgid_plural "{n} repositories"
+msgstr[0] "{n} repo"
+msgstr[1] "{n} repos"
+
+msgid "{n} staged file goes in"
+msgid_plural "{n} staged files go in"
+msgstr[0] "Entrará {n} archivo preparado"
+msgstr[1] "Entrarán {n} archivos preparados"
+
+msgid "{n} unstaged file stays out"
+msgid_plural "{n} unstaged files stay out"
+msgstr[0] "{n} sin preparar se queda fuera"
+msgstr[1] "{n} sin preparar se quedan fuera"
+
+msgid "{} has no remote with a web page."
+msgstr "{} no tiene un remoto con página web."
+
+msgid "{} with changes"
+msgstr "{} con cambios"
+
+msgid "“{}” is marked as protected in Settings. Changes usually reach it through a pull request."
+msgstr "«{}» está marcada como protegida en Ajustes. Los cambios suelen llegar a ella mediante un pull request."

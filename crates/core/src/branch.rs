@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Branch {
     /// Full reference, e.g. `refs/heads/PROJ-898` or `refs/remotes/origin/devel`.
@@ -31,26 +29,6 @@ impl Branch {
     /// Name without the remote: `origin/devel` → `devel`.
     pub fn local_name(&self) -> &str {
         self.is_remote().then(|| self.name.split_once('/')).flatten().map_or(&self.name, |(_, name)| name)
-    }
-}
-
-/// Branches that are not pushed to directly. Only used to flag them in the UI; the real protection is enforced by the
-/// server.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProtectedBranches {
-    pub names: BTreeSet<String>,
-}
-
-impl Default for ProtectedBranches {
-    fn default() -> Self {
-        Self { names: ["main", "master"].map(str::to_owned).into() }
-    }
-}
-
-impl ProtectedBranches {
-    /// Whether the branch (its name without the remote) is protected.
-    pub fn contains(&self, local_name: &str) -> bool {
-        self.names.contains(local_name)
     }
 }
 

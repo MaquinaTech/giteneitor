@@ -1,0 +1,249 @@
+//! Uses the real window, without a screen, on real repositories.
+
+use std::fs;
+use std::path::PathBuf;
+use std::process::Command;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use slint::platform::PointerEventButton;
+use slint::{ComponentHandle, SharedString};
+
+use super::Folder;
+use crate::app::App;
+use crate::tasks::{Queue, for_each, sleep};
+use crate::ui::*;
+use crate::view;
+
+/// A repository with a remote, for the test to see what the app really did.
+struct Repo(PathBuf);
+
+impl Repo {
+    fn new(root: &Folder, name: &str) -> Self {
+        let (remote, repo) = (root.join(format!("remotes/{name}.git")), Self(root.join("repos").join(name)));
+        fs::create_dir_all(&remote).unwrap();
+        fs::create_dir_all(&repo.0).unwrap();
+        Self(remote.clone()).git(&["init", "-q", "--bare", "-b", "main"]);
+        repo.git(&["init", "-q", "-b", "main"]);
+        for (name, value) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.com"),
+            ("commit.gpgsign", "false"),
+            ("core.hooksPath", ".git/hooks"),
+            ("core.autocrlf", "false"),
+            ("push.default", "simple"),
+        ] {
+            repo.git(&["config", name, value]);
+        }
+        repo.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+        repo.write("a.txt", "one\ntwo\nthree\n");
+        repo.git(&["add", "--all"]);
+        repo.git(&["commit", "-qm", "first"]);
+        repo.git(&["push", "-qu", "origin", "main"]);
+        repo.git(&["switch", "-qc", "feature"]);
+        repo
+    }
+
+    fn git(&self, arguments: &[&str]) -> String {
+        let output = Command::new("git").args(arguments).current_dir(&self.0).output().unwrap();
+        assert!(output.status.success(), "git {arguments:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap().trim_end().to_owned()
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        fs::write(self.0.join(name), text).unwrap();
+    }
+
+    fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.0.join(name)).unwrap()
+    }
+}
+
+struct Screen(MainWindow);
+
+impl Screen {
+    fn all(&self, role: AccessibleRole) -> Vec<ElementHandle> {
+        ElementQuery::from_root(&self.0).match_descendants().match_accessible_role(role).find_all()
+    }
+
+    fn labels(&self, role: AccessibleRole) -> Vec<SharedString> {
+        self.all(role).iter().filter_map(|element| element.accessible_label()).collect()
+    }
+
+    /// Waits for `condition`, or fails showing what there is on the screen.
+    async fn until(&self, what: &str, condition: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !condition() {
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "waited for {what}\nrows: {:#?}\nbuttons: {:?}\ntexts: {:?}",
+                self.labels(AccessibleRole::ListItem),
+                self.labels(AccessibleRole::Button),
+                self.labels(AccessibleRole::Text)
+            );
+            sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// The element with that role whose label starts like that, as soon as it exists and is enabled. A dialog is over
+    /// the rest, so the last one is it.
+    async fn find(&self, role: AccessibleRole, label: &str) -> ElementHandle {
+        let find = || {
+            self.all(role).into_iter().rfind(|element| {
+                element.accessible_label().is_some_and(|text| text.starts_with(label))
+                    && element.accessible_enabled() != Some(false)
+            })
+        };
+        self.until(label, || find().is_some()).await;
+        find().unwrap()
+    }
+
+    async fn click(&self, role: AccessibleRole, label: &str) {
+        self.find(role, label).await.single_click(PointerEventButton::Left).await;
+    }
+
+    async fn button(&self, label: &str) {
+        self.click(AccessibleRole::Button, label).await;
+    }
+
+    async fn sees(&self, role: AccessibleRole, label: &str) {
+        self.find(role, label).await;
+    }
+
+    async fn dialog_closes(&self) {
+        self.until("no dialog", || !self.0.global::<Dialog>().get_open()).await;
+    }
+
+    async fn message(&self, text: &str) {
+        self.find(AccessibleRole::TextInput, "Commit message").await.set_accessible_value(text);
+    }
+}
+
+/// One test, because the interface can only be started once per process.
+#[test]
+fn the_window_works_on_real_repositories() {
+    use AccessibleRole::{ListItem, Text};
+    i_slint_backend_testing::init_integration_test_with_system_time();
+    let root = Folder::new();
+    let (work, other) = (Repo::new(&root, "work"), Repo::new(&root, "other"));
+    work.write("a.txt", "one\n2\nthree\n");
+    work.write("new.txt", "new\n");
+
+    let window = MainWindow::new().unwrap();
+    // Not the system's language.
+    slint::select_bundled_translation("").unwrap();
+    let app = App::start(&window, Some(root.join("repos").to_string_lossy().into_owned()));
+    view::connect(&window, &app);
+    window.show().unwrap();
+    let screen = Screen(window.clone_strong());
+
+    let script = async move {
+        // The repositories of the folder, with their state.
+        screen.sees(ListItem, "other, feature").await;
+        screen.click(ListItem, "work, feature, 2 changed files").await;
+
+        // The diff of a file.
+        screen.click(ListItem, "a.txt, Modified, Unstaged").await;
+        screen.sees(Text, "Removed: two").await;
+        screen.sees(Text, "Added: 2").await;
+        screen.sees(Text, "1 line added, 1 line removed").await;
+
+        // Staging it, and a commit with only that.
+        screen.find(ListItem, "a.txt").await.double_click(PointerEventButton::Left).await;
+        screen.sees(ListItem, "a.txt, Modified, Staged").await;
+        assert_eq!(work.git(&["status", "--short"]), "M  a.txt\n?? new.txt");
+        screen.message("Change a line\n\nWhy: a test").await;
+        screen.button("Commit (1)").await;
+        screen.sees(Text, "Committed").await;
+        assert_eq!(work.git(&["log", "-1", "--format=%B"]), "Change a line\n\nWhy: a test");
+        screen.until("the changes left", || work.git(&["status", "--short"]) == "?? new.txt").await;
+
+        // Changes made outside of the app appear by themselves.
+        work.write("a.txt", "from outside\n");
+        screen.click(ListItem, "a.txt, Modified, Unstaged").await;
+        screen.sees(Text, "Added: from outside").await;
+
+        // Discarding asks first.
+        let discard = |app: &Rc<App>| app.run_on_files(FileAction::Discard);
+        discard(&app);
+        screen.button("Cancel").await;
+        screen.dialog_closes().await;
+        assert_eq!(work.read("a.txt"), "from outside\n");
+        discard(&app);
+        screen.button("Discard").await;
+        screen.until("the file as it was", || work.read("a.txt") == "one\n2\nthree\n").await;
+
+        // Without anything staged everything goes in, and the branch is published.
+        screen.message("Add a file").await;
+        screen.button("Commit and Push").await;
+        screen.sees(Text, "Branch feature published").await;
+        assert_eq!(work.git(&["rev-parse", "origin/feature"]), work.git(&["rev-parse", "HEAD"]));
+        screen.sees(Text, "All Clean").await;
+
+        // A protected branch asks before pushing.
+        screen.click(ListItem, "other").await;
+        other.git(&["switch", "-q", "main"]);
+        other.git(&["commit", "-q", "--allow-empty", "-m", "on main"]);
+        screen.button("Push 1").await;
+        screen.sees(Text, "Push to the protected branch “main”?").await;
+        screen.button("Cancel").await;
+        screen.dialog_closes().await;
+        assert_eq!(other.git(&["rev-parse", "origin/main"]), other.git(&["rev-parse", "HEAD~"]));
+
+        // An error of git is explained.
+        other.git(&["remote", "set-url", "origin", "does-not-exist"]);
+        screen.button("Fetch").await;
+        screen.sees(Text, "other: ").await;
+
+        // A conflict: choosing a version and completing the merge.
+        other.git(&["switch", "-q", "feature"]);
+        other.write("a.txt", "ours\n");
+        other.git(&["commit", "-qam", "ours"]);
+        other.git(&["switch", "-qC", "theirs", "main"]);
+        other.write("a.txt", "theirs\n");
+        other.git(&["commit", "-qam", "theirs"]);
+        Command::new("git").args(["merge", "-q", "feature"]).current_dir(&other.0).output().unwrap();
+        screen.click(ListItem, "a.txt, Conflicted").await;
+        screen.button("Use Their Version").await;
+        screen.button("Complete Merge").await;
+        screen.until("the merge", || other.git(&["log", "-1", "--format=%P"]).contains(' ')).await;
+        assert_eq!(other.read("a.txt"), "ours\n");
+
+        // In Spanish.
+        slint::select_bundled_translation("es").unwrap();
+        screen.sees(Text, "2 repos").await;
+        slint::select_bundled_translation("").unwrap();
+
+        tasks_wait_for_each_other().await;
+        slint::quit_event_loop().unwrap();
+    };
+    slint::spawn_local(script).unwrap();
+    slint::run_event_loop().unwrap();
+}
+
+async fn tasks_wait_for_each_other() {
+    let queue = Rc::new(Queue::default());
+    let order = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (inside, most) = (Rc::new(std::cell::Cell::new(0)), Rc::new(std::cell::Cell::new(0)));
+    let seen = order.clone();
+    let highest = most.clone();
+    for_each((0..5).collect(), 3, move |index: u64| {
+        let (queue, order, inside, most) = (queue.clone(), order.clone(), inside.clone(), most.clone());
+        async move {
+            inside.set(inside.get() + 1);
+            most.set(most.get().max(inside.get()));
+            let turn = queue.enter().await;
+            order.borrow_mut().push((index, "in"));
+            // The first ones take longer: they still go first.
+            sleep(Duration::from_millis(20 - index * 4)).await;
+            order.borrow_mut().push((index, "out"));
+            drop(turn);
+            inside.set(inside.get() - 1);
+        }
+    })
+    .await;
+    let expected: Vec<_> = (0..5).flat_map(|index| [(index, "in"), (index, "out")]).collect();
+    assert_eq!(*seen.borrow(), expected);
+    assert_eq!(highest.get(), 3);
+}

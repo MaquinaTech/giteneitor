@@ -41,7 +41,8 @@ fn main() -> Result<(), PlatformError> {
         _ => {}
     }
 
-    let app = App::start(&window);
+    // Diagnostics: GITENEITOR_ROOT=/folder/with/repos (see `App::start`).
+    let app = App::start(&window, std::env::var("GITENEITOR_ROOT").ok());
     view::connect(&window, &app);
 
     let resized = app.clone();
