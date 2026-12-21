@@ -8,7 +8,8 @@ use crate::settings::{self, Cache, Layout, Settings, common_code_folders, matche
 /// The file of the macOS app written in Swift.
 const FROM_SWIFT: &str = r#"{
     "rootFolders": ["/Users/x/Projects"], "favorites": ["/Users/x/Projects/a"], "hiddenRepos": [],
-    "protectedBranches": ["main", "release/*"], "autoFetchMinutes": 15, "editorAppPath": "/Applications/Zed.app",
+    "protectedBranches": ["main", "release/*"], "mergeSourceBranch": "develop",
+    "fetchBeforeMerge": false, "autoFetchMinutes": 15, "editorAppPath": "/Applications/Zed.app",
     "commitHistory": ["fix: one"], "codeFontSize": 13, "showInMenuBar": true, "onlyInSwift": {"a": [1, 2]}
 }"#;
 
@@ -20,6 +21,7 @@ fn reads_and_keeps_the_preferences_of_the_swift_app() {
     let settings = Settings::load(&file);
     assert_eq!(settings.root_folders, ["/Users/x/Projects"]);
     assert_eq!((settings.auto_fetch_minutes, settings.code_font_size), (15, 13.0));
+    assert_eq!((settings.merge_source_branch.as_str(), settings.fetch_before_merge), ("develop", false));
     assert_eq!(settings.editor_app_path.as_deref(), Some("/Applications/Zed.app"));
 
     // What this version does not know survives.

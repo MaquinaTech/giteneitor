@@ -358,3 +358,80 @@ export component TextArea inherits Rectangle {
         }
     }
 }
+
+// A field to search with: an icon, the text and a button to clear it.
+export component SearchField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    out property <bool> has-focus: input.has-focus;
+    callback edited;
+    callback accepted;
+    callback key-pressed(event: KeyEvent) -> EventResult;
+
+    height: 30px;
+    border-radius: 8px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.field;
+    forward-focus: input;
+
+    accessible-role: text-input;
+    accessible-label: placeholder;
+    accessible-value: text;
+    accessible-action-set-value(value) => { root.text = value; root.edited(); }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: @tr("Cut"); enabled: input.has-selection; activated => { input.cut(); } }
+            MenuItem { title: @tr("Copy"); enabled: input.has-selection; activated => { input.copy(); } }
+            MenuItem { title: @tr("Paste"); activated => { input.paste(); } }
+            MenuItem { title: @tr("Select All"); activated => { input.select-all(); } }
+        }
+        HorizontalLayout {
+            padding-left: 9px;
+            padding-right: 5px;
+            spacing: 6px;
+            VerticalLayout { alignment: center; Icon { source: Icons.search; size: 13px; tint: Theme.tertiary; } }
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+                if root.text == "" && input.preedit-text == "": Label {
+                    x: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    text: root.placeholder;
+                    color: Theme.tertiary;
+                }
+                input := TextInput {
+                    accessible-role: none;
+                    width: parent.width;
+                    height: parent.height;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    font-size: Theme.font-size;
+                    selection-background-color: Theme.text-selection;
+                    selection-foreground-color: Theme.text;
+                    edited => { root.edited(); }
+                    accepted => { root.accepted(); }
+                    key-pressed(event) => { return root.key-pressed(event); }
+                }
+            }
+            if root.text != "": VerticalLayout {
+                alignment: center;
+                IconButton {
+                    height: 20px;
+                    min-width: 20px;
+                    icon: Icons.close;
+                    icon-size: 9px;
+                    tint: Theme.secondary;
+                    label: @tr("Clear");
+                    clicked => {
+                        root.text = "";
+                        root.edited();
+                        input.focus();
+                    }
+                }
+            }
+        }
+    }
+}

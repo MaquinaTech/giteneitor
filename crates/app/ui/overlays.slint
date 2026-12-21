@@ -60,37 +60,50 @@ component Toast inherits Rectangle {
     }
 }
 
-// Short messages over the top of the window.
+// Short messages in a corner of the window.
 export component ToastsOverlay inherits VerticalLayout {
     spacing: 8px;
     for toast in Toasts.rows: HorizontalLayout {
-        alignment: center;
+        alignment: end;
         Toast { toast: toast; }
     }
 }
 
-component Backdrop inherits Rectangle {
+export component Backdrop inherits Rectangle {
     callback escaped;
     callback confirmed;
+    callback tab;
+    // Off when something inside it takes the keyboard.
+    in property <bool> focuses: true;
     background: #00000066;
+    // A click outside of the card.
+    callback clicked;
     // Nothing behind it can be used.
-    TouchArea { scroll-event => { accept } }
+    TouchArea {
+        clicked => { root.clicked(); }
+        scroll-event => { accept }
+    }
     scope := FocusScope {
-        init => { self.focus(); }
+        // It would keep the first click outside of the card for itself.
+        focus-on-click: false;
+        init => { if (root.focuses) { self.focus(); } }
         key-pressed(event) => {
             if (event.text == Key.Escape) { root.escaped(); }
             if (event.text == Key.Return) { root.confirmed(); }
+            if (event.text == Key.Tab || event.text == Key.Backtab) { root.tab(); }
             accept
         }
         @children
     }
 }
 
-component Card inherits Rectangle {
+export component Card inherits Rectangle {
     border-radius: 14px;
     background: Theme.raised;
     border-width: 1px;
     border-color: Theme.border;
+    // Clicks do not go through it.
+    TouchArea { }
 }
 
 component DestructiveButton inherits Rectangle {

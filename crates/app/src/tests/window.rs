@@ -115,6 +115,10 @@ impl Screen {
         self.until("no dialog", || !self.0.global::<Dialog>().get_open()).await;
     }
 
+    async fn search(&self, field: &str, text: &str) {
+        self.find(AccessibleRole::TextInput, field).await.set_accessible_value(text);
+    }
+
     async fn message(&self, text: &str) {
         self.find(AccessibleRole::TextInput, "Commit message").await.set_accessible_value(text);
     }
@@ -123,7 +127,7 @@ impl Screen {
 /// One test, because the interface can only be started once per process.
 #[test]
 fn the_window_works_on_real_repositories() {
-    use AccessibleRole::{ListItem, Text};
+    use AccessibleRole::{Button, ListItem, Text, TextInput};
     i_slint_backend_testing::init_integration_test_with_system_time();
     let root = Folder::new();
     let (work, other) = (Repo::new(&root, "work"), Repo::new(&root, "other"));
@@ -137,6 +141,7 @@ fn the_window_works_on_real_repositories() {
     view::connect(&window, &app);
     window.show().unwrap();
     let screen = Screen(window.clone_strong());
+    let window = window.clone_strong();
 
     let script = async move {
         // The repositories of the folder, with their state.
@@ -209,6 +214,36 @@ fn the_window_works_on_real_repositories() {
         screen.button("Complete Merge").await;
         screen.until("the merge", || other.git(&["log", "-1", "--format=%P"]).contains(' ')).await;
         assert_eq!(other.read("a.txt"), "ours\n");
+
+        // Another branch, a new one from the remote's and a merge that also has conflicts.
+        screen.sees(Text, "Unpublished Branch").await;
+        screen.button("Branch theirs").await;
+        screen.sees(TextInput, "Search or create a branch").await;
+        // A click outside closes the panel.
+        screen.button("Fetch").await;
+        screen.until("no panel", || window.global::<Branches>().get_purpose() == BranchPurpose::None).await;
+        assert!(app.selected_repo().is_some_and(|repo| !repo.is_busy()));
+        screen.button("Branch theirs").await;
+        screen.search("Search or create a branch", "feature").await;
+        screen.click(ListItem, "feature, ours").await;
+        app.accept_branch(true);
+        screen.sees(Text, "Now on feature").await;
+        assert_eq!(other.git(&["branch", "--show-current"]), "feature");
+        screen.button("Branch feature").await;
+        screen.search("Search or create a branch", "new idea").await;
+        screen.click(ListItem, "Create “new-idea” from origin/main").await;
+        screen.sees(Text, "Branch new-idea created").await;
+        assert_eq!(other.git(&["rev-parse", "new-idea"]), other.git(&["rev-parse", "origin/main"]));
+        other.write("a.txt", "mine\n");
+        other.git(&["commit", "-qam", "mine"]);
+        screen.button("Merge Branch…").await;
+        screen.search("Search branches", "feature").await;
+        // The remote does not exist: without fetching first.
+        window.global::<Branches>().set_fetch_first(false);
+        screen.click(Button, "Merge").await;
+        screen.sees(Text, "1 file with conflicts").await;
+        assert_eq!(other.git(&["status", "--short"]), "UU a.txt");
+        assert!(!app.settings.borrow().fetch_before_merge);
 
         // In Spanish.
         slint::select_bundled_translation("es").unwrap();

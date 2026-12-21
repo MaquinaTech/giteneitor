@@ -49,6 +49,9 @@ msgstr "Añadida:"
 msgid "All Clean"
 msgstr "Todo limpio"
 
+msgid "Already up to date with {}"
+msgstr "Ya estabas al día con {}"
+
 msgid "And {n} more file"
 msgid_plural "And {n} more files"
 msgstr[0] "Y {n} archivo más"
@@ -63,8 +66,17 @@ msgstr "Texto más grande"
 msgid "Binary File"
 msgstr "Archivo binario"
 
+msgid "Branch names can't contain spaces or ~ ^ : ? * [ \\"
+msgstr "Los nombres de rama no pueden tener espacios ni ~ ^ : ? * [ \\"
+
+msgid "Branch {} created"
+msgstr "Rama {} creada"
+
 msgid "Branch {} published"
 msgstr "Rama {} publicada"
+
+msgid "Branch {}: switch or create another"
+msgstr "Rama {}: cambiar o crear otra"
 
 msgid "Branches Have Diverged"
 msgstr "Rama divergida"
@@ -83,6 +95,9 @@ msgstr "Elige un repositorio"
 
 msgid "Choose which version to keep, or edit the file and mark it as resolved."
 msgstr "Elige qué versión conservar, o edita el archivo y márcalo como resuelto."
+
+msgid "Clear"
+msgstr "Borrar"
 
 msgid "Close"
 msgstr "Cerrar"
@@ -168,6 +183,15 @@ msgstr "Crea archivos y haz el primer commit."
 msgid "Create Pull Request"
 msgstr "Crear pull request"
 
+msgid "Create “{0}” from {1}"
+msgstr "Crear «{0}» desde {1}"
+
+msgid "Creating branch…"
+msgstr "Creando rama…"
+
+msgid "current branch"
+msgstr "rama actual"
+
 msgid "Cut"
 msgstr "Cortar"
 
@@ -225,6 +249,9 @@ msgid_plural "Fetch failed in {n} repositories"
 msgstr[0] "El fetch falló en {n} repo"
 msgstr[1] "El fetch falló en {n} repos"
 
+msgid "Fetch first"
+msgstr "Hacer fetch antes"
+
 msgid "Fetched {n} repository"
 msgid_plural "Fetched {n} repositories"
 msgstr[0] "Fetch completado en {n} repo"
@@ -274,6 +301,9 @@ msgstr[1] "Su rama remota se borró, por ejemplo al fusionar su pull request. {n
 msgid "Length of the first line"
 msgstr "Longitud de la primera línea"
 
+msgid "Local"
+msgstr "Locales"
+
 msgid "Look for Repositories Again"
 msgstr "Volver a buscar repos"
 
@@ -286,8 +316,23 @@ msgstr "Marcar como resuelto"
 msgid "Mark as Resolved Anyway"
 msgstr "Marcar como resuelto igualmente"
 
+msgid "Merge"
+msgstr "Traer cambios"
+
+msgid "Merge Branch…"
+msgstr "Traer cambios de otra rama…"
+
 msgid "Merge in Progress"
 msgstr "Merge en curso"
+
+msgid "Merge into {}"
+msgstr "Traer cambios a {}"
+
+msgid "Merged {}"
+msgstr "Merge de {} completado"
+
+msgid "Merging…"
+msgstr "Haciendo merge…"
 
 msgid "Modified"
 msgstr "Modificado"
@@ -304,6 +349,12 @@ msgstr "Hay cambios nuevos en el remoto"
 msgid "No branch is checked out. Switch to a branch to commit on it."
 msgstr "No hay ninguna rama activa. Cambia a una rama para hacer commits en ella."
 
+msgid "No branch matches"
+msgstr "Ninguna rama coincide"
+
+msgid "No branches yet. Make the first commit."
+msgstr "Aún no hay ramas. Haz el primer commit."
+
 msgid "No Commits Yet"
 msgstr "Aún no hay commits"
 
@@ -319,11 +370,20 @@ msgstr "No hay repositorios"
 msgid "No repository or branch matches “{}”"
 msgstr "Ningún repo ni rama coincide con «{}»"
 
+msgid "Not a valid branch name"
+msgstr "No es un nombre de rama válido"
+
 msgid "Nothing staged. Resolve the conflicts to continue."
 msgstr "Nada preparado. Resuelve los conflictos para continuar."
 
 msgid "Nothing staged: the commit will include every change. Check ○ to pick files."
 msgstr "Nada preparado: el commit incluirá todos los cambios. Marca ○ para elegir archivos."
+
+msgid "now"
+msgstr "ahora"
+
+msgid "Now on {}"
+msgstr "Ahora en {}"
 
 msgid "Only the File Mode Changed"
 msgstr "Solo cambiaron los permisos"
@@ -345,6 +405,9 @@ msgstr "Preparado en parte"
 
 msgid "Paste"
 msgstr "Pegar"
+
+msgid "protected"
+msgstr "protegida"
 
 msgid "Protected branch: pushing asks for confirmation"
 msgstr "Rama protegida: el push pide confirmación"
@@ -406,11 +469,17 @@ msgstr "Mensajes recientes (↑ en el campo vacío)"
 msgid "Refresh"
 msgstr "Actualizar"
 
+msgid "Remote"
+msgstr "Remotas"
+
 msgid "Remote Branch Deleted"
 msgstr "Rama remota borrada"
 
 msgid "remote branch deleted"
 msgstr "rama remota borrada"
+
+msgid "remote deleted"
+msgstr "remota borrada"
 
 msgid "Remove from Favorites"
 msgstr "Quitar de favoritos"
@@ -440,6 +509,12 @@ msgstr "Resultados"
 
 msgid "Revert in Progress"
 msgstr "Revert en curso"
+
+msgid "Search branches"
+msgstr "Buscar rama"
+
+msgid "Search or create a branch"
+msgstr "Buscar o crear rama"
 
 msgid "Select a File"
 msgstr "Selecciona un archivo"
@@ -486,11 +561,23 @@ msgstr "Aún en marcha en {}. Si sales ahora, la operación puede quedar a media
 msgid "Stop git and everything it started"
 msgstr "Detener git y todo lo que haya iniciado"
 
+msgid "Switch Branch"
+msgstr "Cambiar de rama"
+
+msgid "Switch Branch…"
+msgstr "Cambiar de rama…"
+
+msgid "Switching branch…"
+msgstr "Cambiando de rama…"
+
 msgid "The <<<<<<< and >>>>>>> lines would be committed as they are."
 msgstr "Las líneas <<<<<<< y >>>>>>> irían al commit tal cual."
 
 msgid "The branch goes back to how it was before it started. Conflict resolutions made so far are lost."
 msgstr "La rama vuelve a como estaba antes de empezar. Se perderán las resoluciones de conflictos hechas hasta ahora."
+
+msgid "The chosen branch is merged into your current branch."
+msgstr "Se hará merge de la rama elegida en tu rama actual."
 
 msgid "The file still has conflict markers"
 msgstr "El archivo aún tiene marcas de conflicto"
@@ -582,6 +669,11 @@ msgid_plural "{n} files selected"
 msgstr[0] "{n} archivo seleccionado"
 msgstr[1] "{n} archivos seleccionados"
 
+msgid "{n} file with conflicts"
+msgid_plural "{n} files with conflicts"
+msgstr[0] "{n} archivo con conflictos"
+msgstr[1] "{n} archivos con conflictos"
+
 msgid "{n} line"
 msgid_plural "{n} lines"
 msgstr[0] "{n} línea"
@@ -596,6 +688,11 @@ msgid "{n} line removed"
 msgid_plural "{n} lines removed"
 msgstr[0] "{n} línea quitada"
 msgstr[1] "{n} líneas quitadas"
+
+msgid "{n} mo ago"
+msgid_plural "{n} mos ago"
+msgstr[0] "hace {n} mes"
+msgstr[1] "hace {n} meses"
 
 msgid "{n} nested repository was left out"
 msgid_plural "{n} nested repositories were left out"
@@ -617,11 +714,28 @@ msgid_plural "{n} unstaged files stay out"
 msgstr[0] "{n} sin preparar se queda fuera"
 msgstr[1] "{n} sin preparar se quedan fuera"
 
+msgid "{n} yr ago"
+msgid_plural "{n} yrs ago"
+msgstr[0] "hace {n} año"
+msgstr[1] "hace {n} años"
+
+msgid "{} d ago"
+msgstr "hace {} d"
+
+msgid "{} h ago"
+msgstr "hace {} h"
+
 msgid "{} has no remote with a web page."
 msgstr "{} no tiene un remoto con página web."
 
+msgid "{} min ago"
+msgstr "hace {} min"
+
 msgid "{} with changes"
 msgstr "{} con cambios"
+
+msgid "{} wk ago"
+msgstr "hace {} sem."
 
 msgid "“{}” is marked as protected in Settings. Changes usually reach it through a pull request."
 msgstr "«{}» está marcada como protegida en Ajustes. Los cambios suelen llegar a ella mediante un pull request."

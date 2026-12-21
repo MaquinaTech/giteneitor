@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use giteneitor_core::{ChangeKind, FileChange, Operation as GitOperation};
+use giteneitor_core::{Branch, ChangeKind, FileChange, Operation as GitOperation};
 use slint::{ComponentHandle, Global, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
 use crate::app::App;
+use crate::branches::{Choice, age};
 use crate::document::{Document, Kind, Selection, displayed};
 use crate::repo::{DiffState, Item, LoadedDiff, RepoModel, folder_of};
 use crate::ui::*;
@@ -107,6 +108,7 @@ impl Model for DiffModel {
 
 pub struct View {
     sidebar: Rc<VecModel<SidebarRow>>,
+    branches: Rc<VecModel<BranchRow>>,
     changes: Rc<VecModel<ChangeRow>>,
     history: Rc<VecModel<SharedString>>,
     toasts: Rc<VecModel<ToastRow>>,
@@ -119,6 +121,7 @@ impl View {
     pub fn new(window: &MainWindow) -> Self {
         let view = Self {
             sidebar: Rc::default(),
+            branches: Rc::default(),
             changes: Rc::default(),
             history: Rc::default(),
             toasts: Rc::default(),
@@ -126,6 +129,7 @@ impl View {
             shown: RefCell::default(),
         };
         window.global::<Sidebar>().set_rows(ModelRc::from(view.sidebar.clone()));
+        window.global::<Branches>().set_rows(ModelRc::from(view.branches.clone()));
         window.global::<Changes>().set_rows(ModelRc::from(view.changes.clone()));
         window.global::<Commit>().set_history(ModelRc::from(view.history.clone()));
         window.global::<Toasts>().set_rows(ModelRc::from(view.toasts.clone()));
@@ -140,6 +144,7 @@ impl View {
         self.render_messages(app, &window);
         let repo = app.selected_repo();
         render_repo(app, repo.as_deref(), &window);
+        self.render_branches(app, repo.as_deref(), &window);
         if let Some(repo) = repo {
             self.render_changes(&repo, &window);
             self.render_commit(app, &repo, &window);
@@ -205,6 +210,74 @@ impl View {
         let Some((index, row)) = rows.get(next) else { return 0 };
         app.select(Some(PathBuf::from(row.id.as_str())));
         *index as i32
+    }
+
+    // MARK: Branches
+
+    fn render_branches(&self, app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
+        let ui = window.global::<Branches>();
+        let found = repo.and_then(|repo| Some((repo, app.found_branches(repo)?)));
+        let panel = app.branches.borrow();
+        let (Some((repo, found)), Some(panel)) = (found, &*panel) else {
+            ui.set_purpose(BranchPurpose::None);
+            sync(&self.branches, Vec::new());
+            return;
+        };
+        let row = |branch: &Branch| {
+            let (age_unit, age) = branch.last_commit.map_or((AgeUnit::None, 0), age);
+            BranchRow {
+                kind: BranchRowKind::Branch,
+                id: branch.reference.as_str().into(),
+                name: branch.name.as_str().into(),
+                subject: branch.subject.as_str().into(),
+                age,
+                age_unit,
+                ahead: branch.ahead as i32,
+                behind: branch.behind as i32,
+                upstream_gone: branch.upstream_gone,
+                remote: branch.is_remote(),
+                current: branch.is_current,
+                protected: app.settings.borrow().is_protected(branch.local_name()),
+                highlighted: matches!(&panel.highlighted, Some(Choice::Branch(id)) if *id == branch.reference),
+            }
+        };
+        let mut rows = Vec::new();
+        for (kind, branches) in [(BranchRowKind::Local, &found.local), (BranchRowKind::Remote, &found.remote)] {
+            if !branches.is_empty() {
+                rows.push(BranchRow { kind, ..Default::default() });
+                rows.extend(branches.iter().map(row));
+            }
+        }
+        rows.extend(found.all.iter().map(row));
+        ui.set_found(!rows.is_empty());
+        let mut create = |kind, choice| {
+            let highlighted = panel.highlighted == Some(choice);
+            rows.push(BranchRow { kind, highlighted, ..Default::default() });
+        };
+        if found.new.is_some() {
+            create(BranchRowKind::Create, Choice::Create);
+            if found.base.is_some() {
+                create(BranchRowKind::CreateFromBase, Choice::CreateFromBase);
+            }
+        }
+        ui.set_can_accept(rows.iter().any(|row| row.highlighted));
+        sync(&self.branches, rows);
+        ui.set_loading(!repo.branches_loaded.get());
+        ui.set_empty(repo.branches.borrow().is_empty());
+        ui.set_problem(found.problem.unwrap_or_default());
+        ui.set_new_name(found.new.unwrap_or_default().into());
+        ui.set_base(found.base.unwrap_or_default().into());
+        ui.set_purpose(panel.purpose);
+    }
+
+    fn branch_choice(&self, row: i32) -> Option<Choice> {
+        let row = self.branches.row_data(usize::try_from(row).ok()?)?;
+        match row.kind {
+            BranchRowKind::Local | BranchRowKind::Remote => None,
+            BranchRowKind::Branch => Some(Choice::Branch(row.id.into())),
+            BranchRowKind::Create => Some(Choice::Create),
+            BranchRowKind::CreateFromBase => Some(Choice::CreateFromBase),
+        }
     }
 
     // MARK: Changes
@@ -470,6 +543,7 @@ fn render_repo(app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
     ui.set_can_pull(repo.can_pull());
     ui.set_can_push(repo.can_push());
     ui.set_publishes(repo.push_publishes());
+    ui.set_can_merge(repo.can_merge());
     ui.set_can_create_pull_request(repo.pull_request_url().is_some());
     ui.set_hosting(repo.hosting().map_or("", |hosting| hosting.name()).into());
 }
@@ -596,6 +670,29 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
     on!(Sidebar, on_select, |app, id| app.select(Some(PathBuf::from(id.as_str()))));
     on!(Sidebar, on_move, |app, step| app.view.move_in_sidebar(app, step));
     on!(Sidebar, on_run, |app, id, action| app.run_in_sidebar(&PathBuf::from(id.as_str()), action));
+
+    on!(Branches, on_edited, |app| {
+        if let Some(window) = app.window.upgrade() {
+            app.search_branches(&window.global::<Branches>().get_query());
+        }
+    });
+    on!(Branches, on_choose, |app, row| {
+        if let Some(choice) = app.view.branch_choice(row) {
+            app.choose_branch(choice);
+        }
+    });
+    on!(Branches, on_move, |app, step| {
+        app.move_branch(step);
+        // The list goes to the row now.
+        app.view.render(app);
+        app.view.branches.iter().position(|row| row.highlighted).map_or(0, |index| index as i32)
+    });
+    on!(Branches, on_accept, |app| {
+        if let Some(window) = app.window.upgrade() {
+            app.accept_branch(window.global::<Branches>().get_fetch_first());
+        }
+    });
+    on!(Branches, on_close, |app| app.close_branches());
 
     on!(Changes, on_select, |app, row, extend, toggle| {
         if let (Some(repo), Some(item)) = (app.selected_repo(), app.view.item(row)) {

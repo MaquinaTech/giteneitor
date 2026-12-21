@@ -1,9 +1,44 @@
 import { Button } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Activity, Operation, Page, Repo } from "state.slint";
+import { Action, Actions, Activity, Branches, Operation, Page, Repo } from "state.slint";
 import { Hint, Icon, IconButton, Label, Pill, Spinner, Splitter, SyncBadge } from "widgets.slint";
 import { ChangesColumn } from "changes.slint";
 import { DetailPane } from "diff.slint";
+
+// The current branch, which opens the list of branches.
+component PillButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> label;
+    callback clicked;
+    height: 28px;
+    horizontal-stretch: 0;
+    border-radius: 14px;
+    background: area.pressed ? Theme.selection : area.has-hover ? Theme.text.with-alpha(0.17) : Theme.text.with-alpha(0.1);
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; size: 12px; tint: Theme.text; } }
+        Label { text: root.text; font-size: 12px; font-weight: 600; max-width: 260px; }
+    }
+}
 
 component Toolbar inherits HorizontalLayout {
     height: 52px;
@@ -33,7 +68,10 @@ component Toolbar inherits HorizontalLayout {
                 : Repo.activity == Activity.pulling ? @tr("Pulling…")
                 : Repo.activity == Activity.fetching ? @tr("Fetching…")
                 : Repo.activity == Activity.resolving ? @tr("Resolving…")
-                : Repo.activity == Activity.aborting ? @tr("Aborting…") : @tr("Continuing…");
+                : Repo.activity == Activity.aborting ? @tr("Aborting…")
+                : Repo.activity == Activity.switching ? @tr("Switching branch…")
+                : Repo.activity == Activity.creating-branch ? @tr("Creating branch…")
+                : Repo.activity == Activity.merging ? @tr("Merging…") : @tr("Continuing…");
         }
         VerticalLayout {
             alignment: center;
@@ -47,11 +85,14 @@ component Toolbar inherits HorizontalLayout {
     }
     VerticalLayout {
         alignment: center;
-        Pill {
+        PillButton {
+            property <length> middle: self.absolute-position.x + self.width / 2;
+            init => { Branches.anchor = self.middle; }
+            changed middle => { Branches.anchor = self.middle; }
             icon: Repo.protected ? Icons.lock : Repo.branch == "" ? Icons.detached : Icons.branch;
             text: Repo.branch == "" ? @tr("Detached HEAD") : Repo.branch;
-            tint: Theme.text;
-            font-size: 12px;
+            label: @tr("Branch {}: switch or create another", self.text);
+            clicked => { Actions.run(Action.switch-branch); }
         }
     }
     Rectangle { width: 6px; }
@@ -90,6 +131,11 @@ component Toolbar inherits HorizontalLayout {
             width: 30px;
             height: 28px;
             Menu {
+                MenuItem {
+                    title: @tr("Merge Branch…");
+                    enabled: Repo.can-merge && !Repo.busy;
+                    activated => { Actions.run(Action.merge-branch); }
+                }
                 MenuItem {
                     title: @tr("Create Pull Request");
                     enabled: Repo.can-create-pull-request;
@@ -223,6 +269,11 @@ component CleanView inherits Rectangle {
                 primary: Repo.behind == 0;
                 enabled: !Repo.busy;
                 clicked => { Actions.run(Action.push); }
+            }
+            if Repo.can-merge: Button {
+                text: @tr("Merge Branch…");
+                enabled: !Repo.busy;
+                clicked => { Actions.run(Action.merge-branch); }
             }
             if Repo.can-create-pull-request: Button {
                 text: @tr("Create Pull Request");

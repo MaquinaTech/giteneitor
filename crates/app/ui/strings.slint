@@ -8,6 +8,13 @@ export global Strings {
     pure public function done() -> string { @tr("Done") }
     pure public function branch-published(branch: string) -> string { @tr("Branch {} published", branch) }
     pure public function create-pull-request() -> string { @tr("Create Pull Request") }
+    pure public function switched(branch: string) -> string { @tr("Now on {}", branch) }
+    pure public function branch-created(branch: string) -> string { @tr("Branch {} created", branch) }
+    pure public function already-merged(branch: string) -> string { @tr("Already up to date with {}", branch) }
+    pure public function merged(branch: string) -> string { @tr("Merged {}", branch) }
+    pure public function conflicts(count: int) -> string {
+        @tr("{n} file with conflicts" | "{n} files with conflicts" % count)
+    }
     pure public function nested-left-out(count: int) -> string {
         @tr("{n} nested repository was left out" | "{n} nested repositories were left out" % count)
     }

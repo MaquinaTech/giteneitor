@@ -14,11 +14,12 @@ use giteneitor_core::{
 };
 use slint::{ComponentHandle, SharedString};
 
+use crate::branches::Panel;
 use crate::openers;
 use crate::repo::{Item, RepoModel};
 use crate::settings::{self, CODE_FONT_SIZE, Cache, CachedRepo, Layout, Settings, Storage};
 use crate::tasks::{Signal, blocking, for_each, sleep, spawn};
-use crate::ui::{Action, Activity, FileAction, MainWindow, SidebarAction, Strings, ToastStyle};
+use crate::ui::{Action, Activity, BranchPurpose, FileAction, MainWindow, SidebarAction, Strings, ToastStyle};
 use crate::view::View;
 
 /// How deep repositories are looked for.
@@ -64,6 +65,8 @@ pub struct App {
     pub filter: RefCell<String>,
     pub toasts: RefCell<Vec<Toast>>,
     pub question: RefCell<Option<Rc<OpenQuestion>>>,
+    /// The panel to choose a branch, when it is open.
+    pub branches: RefCell<Option<Panel>>,
     pub is_scanning: Cell<bool>,
     pub editor: RefCell<Option<openers::App>>,
     pub terminal: RefCell<Option<openers::App>>,
@@ -124,6 +127,7 @@ impl App {
             filter: RefCell::default(),
             toasts: RefCell::default(),
             question: RefCell::default(),
+            branches: RefCell::default(),
             is_scanning: Cell::default(),
             storage,
             writing: Arc::default(),
@@ -279,6 +283,7 @@ impl App {
         if *self.selected.borrow() == path {
             return;
         }
+        self.close_branches();
         if let Some(previous) = self.selected_repo() {
             previous.deselected();
         }
@@ -655,6 +660,7 @@ impl App {
         if self.question.borrow().is_some() {
             return 0;
         }
+        self.close_branches();
         let open = Rc::new(OpenQuestion { question, answer: Cell::default(), answered: Rc::default() });
         let answered = open.answered.wait();
         *self.question.borrow_mut() = Some(open.clone());
@@ -752,8 +758,10 @@ impl App {
                     self.open_web(&address);
                 }
             }
+            Action::SwitchBranch => self.open_branches(repo, BranchPurpose::Switch),
             // The rest write in the repository, one at a time.
             _ if repo.is_busy() => {}
+            Action::MergeBranch if repo.can_merge() => self.open_branches(repo, BranchPurpose::Merge),
             Action::Commit => spawn(async move { repo.commit(false).await }),
             Action::CommitAndPush => spawn(async move { repo.commit(true).await }),
             Action::Fetch => spawn(async move { repo.fetch().await }),

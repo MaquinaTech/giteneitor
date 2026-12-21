@@ -1,3 +1,4 @@
+mod branches;
 mod document;
 mod settings;
 mod translations;

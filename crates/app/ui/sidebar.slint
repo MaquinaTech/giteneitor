@@ -1,7 +1,7 @@
-import { LineEdit, ListView } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
 import { Action, Actions, BranchIcon, Focus, FocusArea, Repo, Sidebar, SidebarAction, SidebarRow, SidebarRowKind } from "state.slint";
-import { CountBadge, Icon, IconButton, Label, Spinner, Styles, SyncBadge } from "widgets.slint";
+import { CountBadge, Icon, IconButton, Label, SearchField, Spinner, Styles, SyncBadge } from "widgets.slint";
 
 component RepositoryRow inherits Rectangle {
     in property <SidebarRow> entry;
@@ -131,8 +131,8 @@ export component SidebarView inherits Rectangle {
     VerticalLayout {
         HorizontalLayout {
             padding: 10px;
-            filter := LineEdit {
-                placeholder-text: @tr("Filter repositories or branches");
+            SearchField {
+                placeholder: @tr("Filter repositories or branches");
                 text <=> Sidebar.filter;
                 edited => { Sidebar.filter-edited(); }
                 key-pressed(event) => {

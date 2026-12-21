@@ -20,6 +20,9 @@ pub struct Settings {
     pub hidden_repos: Vec<String>,
     /// Exact names or patterns (`release/*`).
     pub protected_branches: Vec<String>,
+    /// The branch suggested to merge and to create branches from. Empty: the remote's default one.
+    pub merge_source_branch: String,
+    pub fetch_before_merge: bool,
     /// 0 = off.
     pub auto_fetch_minutes: u32,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,6 +43,8 @@ impl Default for Settings {
             favorites: Vec::new(),
             hidden_repos: Vec::new(),
             protected_branches: vec!["main".into(), "master".into()],
+            merge_source_branch: String::new(),
+            fetch_before_merge: true,
             auto_fetch_minutes: 0,
             editor_app_path: None,
             terminal_app_path: None,

@@ -3,7 +3,7 @@
 export enum Action {
     commit, commit-and-push, fetch, pull, push, fetch-all, refresh, stop,
     stage-all, unstage-all, abort-operation, continue-operation,
-    create-pull-request, open-editor, open-terminal, show-in-files, open-web,
+    create-pull-request, switch-branch, merge-branch, open-editor, open-terminal, show-in-files, open-web,
     add-folder, scan, bigger-text, smaller-text, actual-size, quit,
 }
 
@@ -57,7 +57,7 @@ export global Sidebar {
 export enum Page { empty, no-repositories, loading, error, clean, changes }
 export enum Activity {
     none, staging, unstaging, discarding, committing, pushing, publishing, pulling, fetching, resolving, aborting,
-    continuing,
+    continuing, switching, creating-branch, merging,
 }
 export enum Operation { none, merge, rebase, cherry-pick, revert, apply-mailbox }
 
@@ -83,6 +83,7 @@ export global Repo {
     // Pushing creates the remote branch.
     in property <bool> publishes;
     in property <bool> can-create-pull-request;
+    in property <bool> can-merge;
     // "GitHub", or empty for other hosts.
     in property <string> hosting;
     in property <string> editor;
@@ -90,6 +91,57 @@ export global Repo {
 
     out property <bool> selected: page != Page.empty && page != Page.no-repositories;
     out property <bool> busy: activity != Activity.none;
+}
+
+// MARK: Branches
+
+export enum BranchPurpose { none, switch, merge }
+export enum BranchRowKind { local, remote, branch, create, create-from-base }
+export enum AgeUnit { none, now, minutes, hours, days, weeks, months, years }
+export enum NameProblem { none, characters, invalid }
+
+export struct BranchRow {
+    kind: BranchRowKind,
+    // The full reference.
+    id: string,
+    name: string,
+    // The last commit, and how long ago it was made.
+    subject: string,
+    age: int,
+    age-unit: AgeUnit,
+    ahead: int,
+    behind: int,
+    upstream-gone: bool,
+    remote: bool,
+    current: bool,
+    protected: bool,
+    highlighted: bool,
+}
+
+// The panel to switch, create and merge branches.
+export global Branches {
+    // `none`: closed.
+    in property <BranchPurpose> purpose;
+    in property <[BranchRow]> rows;
+    in-out property <string> query;
+    in property <bool> loading;
+    // The repository has no branches at all.
+    in property <bool> empty;
+    in property <bool> found;
+    in property <bool> can-accept;
+    // Why the typed name cannot be a new branch.
+    in property <NameProblem> problem;
+    in property <string> new-name;
+    in property <string> base;
+    in-out property <bool> fetch-first;
+    // The middle of the button that the panel hangs from.
+    in-out property <length> anchor;
+    callback edited();
+    callback choose(row: int);
+    // Highlights the previous (-1) or next (1) row and returns it.
+    callback move(step: int) -> int;
+    callback accept();
+    callback close();
 }
 
 // MARK: Changes

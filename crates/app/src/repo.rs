@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use giteneitor_core::{
-    CancelToken, ChangeKind, ConflictFile, ConflictSide, FileChange, GitError, GitRunner, HeadState, HostingService,
-    MAX_DIFF_BYTES, Operation, RepoStatus, Repository, UntrackedFiles,
+    Branch, CancelToken, ChangeKind, ConflictFile, ConflictSide, FileChange, GitError, GitRunner, HeadState,
+    HostingService, MAX_DIFF_BYTES, MergeResult, Operation, RepoStatus, Repository, UntrackedFiles,
 };
 
 use crate::app::{App, Question};
@@ -72,6 +72,12 @@ pub struct RepoModel {
     pub error: RefCell<Option<String>>,
     /// Web page of the repository's main remote.
     pub web: RefCell<Option<String>>,
+    main_remote: RefCell<Option<String>>,
+    /// The main remote's (`main`, `develop`…).
+    default_branch: RefCell<Option<String>>,
+    pub branches: RefCell<Rc<Vec<Branch>>>,
+    /// `branches` was read: a repository without commits has none.
+    pub branches_loaded: Cell<bool>,
     pub selected: RefCell<Selected>,
     pub diff: RefCell<DiffState>,
     pub message: RefCell<String>,
@@ -113,6 +119,10 @@ impl RepoModel {
             activity: Cell::new(Activity::None),
             error: RefCell::default(),
             web: RefCell::default(),
+            main_remote: RefCell::default(),
+            default_branch: RefCell::default(),
+            branches: RefCell::default(),
+            branches_loaded: Cell::default(),
             selected: RefCell::default(),
             diff: RefCell::default(),
             message: RefCell::default(),
@@ -200,6 +210,10 @@ impl RepoModel {
     pub fn push_publishes(&self) -> bool {
         let head = self.head();
         head.branch.is_some() && (head.upstream.is_none() || head.upstream_gone)
+    }
+
+    pub fn can_merge(&self) -> bool {
+        self.head().commit.is_some() && self.operation.get().is_none()
     }
 
     pub fn can_commit(&self) -> bool {
@@ -363,19 +377,44 @@ impl RepoModel {
         }
     }
 
-    /// The web page of the main remote. Read once, when the repository is first selected.
+    /// The main remote, its web page and its default branch. Read once, when the repository is first selected.
     pub async fn load_remote(&self, again: bool) {
         if self.remote_loaded.replace(true) && !again {
             return;
         }
         let repository = self.repository();
-        let web = blocking(move || {
+        let read = blocking(move || {
             let remote = repository.main_remote().ok()??;
-            repository.web_url(&remote).ok()?
+            let web = repository.web_url(&remote).ok().flatten();
+            let branch = repository.default_branch(&remote).ok().flatten();
+            Some((remote, web, branch))
         });
-        let web = web.await;
+        let (remote, web, branch) =
+            read.await.map_or((None, None, None), |(remote, web, branch)| (Some(remote), web, branch));
+        *self.main_remote.borrow_mut() = remote;
         *self.web.borrow_mut() = web;
+        *self.default_branch.borrow_mut() = branch;
         self.changed();
+    }
+
+    pub async fn load_branches(&self) {
+        let repository = self.repository();
+        if let Ok(branches) = blocking(move || repository.branches()).await {
+            *self.branches.borrow_mut() = Rc::new(branches);
+        }
+        self.branches_loaded.set(true);
+        self.changed();
+    }
+
+    /// The branch that changes are usually merged from, and its name on the main remote (`main`, `origin/main`): the
+    /// one in the preferences, or the remote's default one.
+    pub fn base_branch(&self) -> Option<(String, String)> {
+        let chosen = self.app()?.settings.borrow().merge_source_branch.trim().to_owned();
+        let branch =
+            Some(chosen).filter(|chosen| !chosen.is_empty()).or_else(|| self.default_branch.borrow().clone())?;
+        let remote =
+            self.main_remote.borrow().as_ref().map_or_else(|| branch.clone(), |remote| format!("{remote}/{branch}"));
+        Some((branch, remote))
     }
 
     // MARK: Selection
@@ -485,10 +524,13 @@ impl RepoModel {
 
     // MARK: Diff
 
-    /// Another repository was selected: the diff is dropped to free memory, and loaded again when this one is back.
+    /// Another repository was selected: the diff and the branches are dropped to free memory. They are read again when
+    /// they are needed.
     pub fn deselected(&self) {
         self.diff_request.set(self.diff_request.get() + 1);
         *self.diff.borrow_mut() = DiffState::Nothing;
+        self.branches.take();
+        self.branches_loaded.set(false);
     }
 
     fn load_diff(self: &Rc<Self>) {
@@ -788,6 +830,47 @@ impl RepoModel {
     /// Fetch as part of many: `false` if it failed, without a message.
     pub async fn fetch_quietly(self: &Rc<Self>) -> bool {
         self.serialized(Activity::Fetching, Repository::fetch).await.is_ok()
+    }
+
+    /// Switches to a branch. A remote one gets its local branch.
+    pub async fn checkout(self: &Rc<Self>, branch: Branch) {
+        let name = branch.local_name().into();
+        if self.perform(Activity::Switching, move |repository| repository.checkout(&branch)).await.is_some() {
+            self.succeed(|strings| strings.invoke_switched(name));
+        }
+    }
+
+    /// Creates a branch from `start`, or from the current commit, and switches to it.
+    pub async fn create_branch(self: &Rc<Self>, name: String, start: Option<String>) {
+        let created = name.as_str().into();
+        let work = move |repository: &Repository| repository.create_branch(&name, start.as_deref());
+        if self.perform(Activity::CreatingBranch, work).await.is_some() {
+            self.succeed(|strings| strings.invoke_branch_created(created));
+        }
+    }
+
+    /// Merges a branch into the current one. With conflicts, the first file that has them is selected.
+    pub async fn merge(self: &Rc<Self>, branch: String, fetch_first: bool) {
+        let Some(app) = self.app() else { return };
+        let name = branch.as_str().into();
+        let result = self.perform(Activity::Merging, move |repository| {
+            if fetch_first {
+                repository.fetch()?;
+            }
+            repository.merge(&branch)
+        });
+        let (style, message) = match result.await {
+            None => return,
+            Some(MergeResult::UpToDate) => (ToastStyle::Info, app.text(|strings| strings.invoke_already_merged(name))),
+            Some(MergeResult::Merged) => (ToastStyle::Success, app.text(|strings| strings.invoke_merged(name))),
+            Some(MergeResult::Conflicts(files)) => {
+                if let Some(path) = files.first() {
+                    self.select(Item { path: path.clone(), staged: false }, false, false);
+                }
+                (ToastStyle::Warning, app.text(|strings| strings.invoke_conflicts(files.len() as i32)))
+            }
+        };
+        app.toast(style, message, None, None);
     }
 
     pub async fn resolve(self: &Rc<Self>, path: String, side: ConflictSide) {

@@ -1,13 +1,14 @@
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Changes, Commit, Dialog, Diff, Page, Repo, Sidebar, Toasts } from "state.slint";
+import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Dialog, Diff, Page, Repo, Sidebar, Toasts } from "state.slint";
 import { ClipboardState, Focus } from "state.slint";
 import { Clipboard, Splitter } from "widgets.slint";
 import { SidebarView } from "sidebar.slint";
 import { RepositoryView } from "repository.slint";
 import { AboutOverlay, DialogOverlay, ToastsOverlay } from "overlays.slint";
+import { BranchesOverlay } from "branches.slint";
 import { Strings } from "strings.slint";
 
-export { Actions, Changes, ClipboardState, Commit, Dialog, Diff, Repo, Sidebar, Strings, Theme, Toasts }
+export { Actions, Branches, Changes, ClipboardState, Commit, Dialog, Diff, Repo, Sidebar, Strings, Theme, Toasts }
 
 export component MainWindow inherits Window {
     in-out property <length> sidebar-width: 270px;
@@ -18,7 +19,7 @@ export component MainWindow inherits Window {
 
     property <bool> about-open;
     // Commands do nothing behind a dialog.
-    property <bool> covered: Dialog.open || about-open;
+    property <bool> covered: Dialog.open || about-open || Branches.purpose != BranchPurpose.none;
     property <bool> commands: Repo.selected && !covered;
     changed covered => { if (!covered) { Focus.restored += 1; } }
 
@@ -85,6 +86,19 @@ export component MainWindow inherits Window {
                 title: @tr("Create Pull Request");
                 enabled: root.commands && Repo.can-create-pull-request;
                 activated => { Actions.run(Action.create-pull-request); }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Switch Branch…");
+                shortcut: @keys(Control + B);
+                enabled: root.commands;
+                activated => { Actions.run(Action.switch-branch); }
+            }
+            MenuItem {
+                title: @tr("Merge Branch…");
+                shortcut: @keys(Control + Shift + M);
+                enabled: root.commands && Repo.can-merge && !Repo.busy;
+                activated => { Actions.run(Action.merge-branch); }
             }
             MenuSeparator { }
             MenuItem {
@@ -166,13 +180,15 @@ export component MainWindow inherits Window {
             column-resized => { root.resized(); }
         }
     }
+    // Where there are no buttons that they could cover.
     ToastsOverlay {
-        x: root.sidebar-width;
-        y: 12px;
-        width: root.width - root.sidebar-width;
+        x: root.width - self.width - 14px;
+        y: root.height - self.height - 14px;
+        width: self.preferred-width;
         height: self.preferred-height;
     }
     Clipboard { }
+    if Branches.purpose != BranchPurpose.none: BranchesOverlay { }
     if Dialog.open: DialogOverlay { }
     if root.about-open: AboutOverlay {
         version: root.version;

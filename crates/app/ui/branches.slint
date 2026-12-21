@@ -1,0 +1,278 @@
+import { Button, CheckBox, ListView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { AgeUnit, BranchPurpose, BranchRow, BranchRowKind, Branches, NameProblem, Repo } from "state.slint";
+import { Icon, Label, SearchField, Spinner, SyncBadge } from "widgets.slint";
+import { Backdrop, Card } from "overlays.slint";
+
+component BranchView inherits HorizontalLayout {
+    in property <BranchRow> entry;
+    padding-left: 10px;
+    padding-right: 10px;
+    spacing: 8px;
+
+    VerticalLayout {
+        alignment: center;
+        Icon {
+            size: 13px;
+            source: root.entry.current ? Icons.check : root.entry.protected ? Icons.lock
+                : root.entry.remote ? Icons.cloud : Icons.branch;
+            tint: root.entry.current ? Theme.accent : Theme.secondary;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        spacing: 2px;
+        Label { text: root.entry.name; font-weight: root.entry.current ? 700 : 400; }
+        if root.entry.subject != "": Label {
+            text: root.entry.subject;
+            color: Theme.secondary;
+            font-size: Theme.small;
+        }
+    }
+    if root.entry.upstream-gone: HorizontalLayout {
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            Icon { source: Icons.cloud-off; size: 12px; tint: Theme.modified; }
+        }
+        Text {
+            text: @tr("remote deleted");
+            color: Theme.modified;
+            font-size: Theme.small;
+            vertical-alignment: center;
+        }
+    }
+    SyncBadge { ahead: root.entry.ahead; behind: root.entry.behind; }
+    if root.entry.age-unit != AgeUnit.none: Text {
+        min-width: 62px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        color: Theme.tertiary;
+        font-size: Theme.small;
+        text: root.entry.age-unit == AgeUnit.now ? @tr("now")
+            : root.entry.age-unit == AgeUnit.minutes ? @tr("{} min ago", root.entry.age)
+            : root.entry.age-unit == AgeUnit.hours ? @tr("{} h ago", root.entry.age)
+            : root.entry.age-unit == AgeUnit.days ? @tr("{} d ago", root.entry.age)
+            : root.entry.age-unit == AgeUnit.weeks ? @tr("{} wk ago", root.entry.age)
+            : root.entry.age-unit == AgeUnit.months ? @tr("{n} mo ago" | "{n} mos ago" % root.entry.age)
+            : @tr("{n} yr ago" | "{n} yrs ago" % root.entry.age);
+    }
+}
+
+component Row inherits Rectangle {
+    in property <BranchRow> entry;
+    in property <int> index;
+    property <bool> is-header: entry.kind == BranchRowKind.local || entry.kind == BranchRowKind.remote;
+    property <bool> is-branch: entry.kind == BranchRowKind.branch;
+    property <string> create: entry.kind == BranchRowKind.create-from-base
+        ? @tr("Create “{0}” from {1}", Branches.new-name, Branches.base)
+        : @tr("Create “{0}” from {1}", Branches.new-name, Repo.branch == "" ? "HEAD" : Repo.branch);
+
+    height: is-header ? 26px : is-branch ? 42px : 34px;
+
+    if is-header: Label {
+        x: 14px;
+        y: 0px;
+        width: parent.width - 28px;
+        height: parent.height - 3px;
+        vertical-alignment: bottom;
+        text: root.entry.kind == BranchRowKind.local ? @tr("Local") : @tr("Remote");
+        color: Theme.tertiary;
+        font-size: Theme.small;
+        font-weight: 700;
+    }
+    if !is-header: Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        y: 1px;
+        height: parent.height - 2px;
+        border-radius: 7px;
+        accessible-role: list-item;
+        accessible-item-selectable: true;
+        accessible-item-selected: root.entry.highlighted;
+        accessible-label: !root.is-branch ? root.create
+            : root.entry.name + (root.entry.current ? ", " + @tr("current branch") : "")
+                + (root.entry.protected ? ", " + @tr("protected") : "")
+                + (root.entry.upstream-gone ? ", " + @tr("remote deleted") : "")
+                + (root.entry.behind > 0 ? ", " + @tr("{n} commit to pull" | "{n} commits to pull" % root.entry.behind) : "")
+                + (root.entry.ahead > 0 ? ", " + @tr("{n} commit to push" | "{n} commits to push" % root.entry.ahead) : "")
+                + (root.entry.subject != "" ? ", " + root.entry.subject : "");
+        accessible-action-default => { Branches.choose(root.index); Branches.accept(); }
+        background: root.entry.highlighted ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+        area := TouchArea {
+            clicked => {
+                Branches.choose(root.index);
+                // Creating is said in full on the row: one click is enough.
+                if (!root.is-branch) { Branches.accept(); }
+            }
+            double-clicked => { Branches.accept(); }
+        }
+        if root.is-branch: BranchView { entry: root.entry; }
+        if !root.is-branch: HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 8px;
+            VerticalLayout { alignment: center; Icon { source: Icons.plus-circle; size: 13px; tint: Theme.accent; } }
+            Label { text: root.create; horizontal-stretch: 1; }
+        }
+    }
+}
+
+component BranchList inherits Rectangle {
+    public function move(step: int) {
+        list.ensure-row-visible(Branches.move(step), ScrollBehavior.instant);
+    }
+    list := ListView {
+        for row[index] in Branches.rows: Row { entry: row; index: index; width: list.visible-width; }
+    }
+    if !Branches.found && (Branches.loading || Branches.new-name == ""): Rectangle {
+        if Branches.loading: Spinner { }
+        if !Branches.loading: Text {
+            text: Branches.empty ? @tr("No branches yet. Make the first commit.") : @tr("No branch matches");
+            color: Theme.secondary;
+            font-size: Theme.font-size;
+        }
+    }
+}
+
+component BranchSearch inherits SearchField {
+    callback move(step: int);
+    text <=> Branches.query;
+    edited => { Branches.edited(); }
+    accepted => { Branches.accept(); }
+    key-pressed(event) => {
+        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            self.move(event.text == Key.DownArrow ? 1 : -1);
+            return accept;
+        }
+        reject
+    }
+}
+
+// Hangs from the button with the current branch.
+component SwitchPanel inherits Backdrop {
+    focuses: false;
+    background: transparent;
+    escaped => { Branches.close(); }
+    clicked => { Branches.close(); }
+    accessible-role: groupbox;
+    accessible-label: @tr("Switch Branch");
+    // Its shadow, without the cost of a blurred one.
+    Rectangle {
+        x: card.x - 1px;
+        y: card.y + 2px;
+        width: card.width + 2px;
+        height: card.height + 2px;
+        border-radius: 15px;
+        background: #00000030;
+    }
+    card := Card {
+        x: (Branches.anchor - self.width / 2).clamp(10px, root.width - self.width - 10px);
+        y: 46px;
+        width: 420px;
+        height: min(440px, root.height - 60px);
+        VerticalLayout {
+            padding-bottom: 6px;
+            HorizontalLayout {
+                padding: 10px;
+                padding-bottom: 2px;
+                search := BranchSearch {
+                    placeholder: @tr("Search or create a branch");
+                    move(step) => { list.move(step); }
+                    init => { self.focus(); }
+                }
+            }
+            list := BranchList { vertical-stretch: 1; }
+            if Branches.problem != NameProblem.none: HorizontalLayout {
+                padding: 8px;
+                padding-left: 16px;
+                spacing: 7px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon { source: Icons.warning; size: 12px; tint: Theme.modified; }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: Branches.problem == NameProblem.characters
+                        ? @tr("Branch names can't contain spaces or ~ ^ : ? * [ \\") : @tr("Not a valid branch name");
+                    color: Theme.modified;
+                    font-size: Theme.small;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+component MergePanel inherits Backdrop {
+    focuses: false;
+    escaped => { Branches.close(); }
+    confirmed => { Branches.accept(); }
+    tab => { if (search.has-focus) { fetch.focus(); } else { search.focus(); } }
+    accessible-role: groupbox;
+    accessible-label: title.text;
+    Card {
+        width: min(480px, root.width - 40px);
+        height: min(480px, root.height - 40px);
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 12px;
+                Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 10px;
+                    background: Theme.accent.with-alpha(0.13);
+                    Icon { source: Icons.merge; size: 20px; tint: Theme.accent; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    title := Label {
+                        text: @tr("Merge into {}", Repo.branch == "" ? "HEAD" : Repo.branch);
+                        font-size: 15px;
+                        font-weight: 700;
+                    }
+                    Label {
+                        text: @tr("The chosen branch is merged into your current branch.");
+                        color: Theme.secondary;
+                    }
+                }
+            }
+            search := BranchSearch {
+                placeholder: @tr("Search branches");
+                move(step) => { list.move(step); }
+                init => { self.focus(); }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.background;
+                clip: true;
+                list := BranchList { y: 4px; height: parent.height - 8px; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                fetch := CheckBox { text: @tr("Fetch first"); checked <=> Branches.fetch-first; }
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: @tr("Cancel"); clicked => { Branches.close(); } }
+                Button {
+                    text: @tr("Merge");
+                    primary: true;
+                    enabled: Branches.can-accept;
+                    clicked => { Branches.accept(); }
+                }
+            }
+        }
+    }
+}
+
+export component BranchesOverlay inherits Rectangle {
+    if Branches.purpose == BranchPurpose.switch: SwitchPanel { }
+    if Branches.purpose == BranchPurpose.merge: MergePanel { }
+}
