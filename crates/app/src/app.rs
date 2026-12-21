@@ -449,7 +449,25 @@ impl App {
     // MARK: Preferences and cache
 
     pub fn update_settings(self: &Rc<Self>, change: impl FnOnce(&mut Settings)) {
+        let old = self.settings.borrow().clone();
         change(&mut self.settings.borrow_mut());
+        let new = self.settings.borrow().clone();
+        if old == new {
+            return;
+        }
+        if old.root_folders != new.root_folders || old.hidden_repos != new.hidden_repos {
+            let app = self.clone();
+            spawn(async move { app.scan().await });
+        }
+        if old.auto_fetch_minutes != new.auto_fetch_minutes {
+            self.restart_auto_fetch();
+        }
+        if old.editor_app_path != new.editor_app_path {
+            *self.editor.borrow_mut() = openers::editor(&new);
+        }
+        if old.terminal_app_path != new.terminal_app_path {
+            *self.terminal.borrow_mut() = openers::terminal(&new);
+        }
         self.save_later();
         self.changed();
     }
@@ -804,7 +822,6 @@ impl App {
                 if self.is_selected(path) {
                     self.select(None);
                 }
-                spawn(async move { app.scan().await });
             }
         }
     }
@@ -875,18 +892,35 @@ impl App {
         });
     }
 
+    fn file_dialog(&self, title: SharedString) -> rfd::AsyncFileDialog {
+        let dialog = rfd::AsyncFileDialog::new().set_title(title.as_str());
+        match self.window.upgrade() {
+            Some(window) => dialog.set_parent(&window.window().window_handle()),
+            None => dialog,
+        }
+    }
+
+    /// Asks for the program of an app. `None` if the user does not choose any.
+    pub async fn choose_app(&self) -> Option<String> {
+        let dialog = self.file_dialog(self.text(|strings| strings.invoke_app_prompt()));
+        let dialog = if cfg!(target_os = "macos") {
+            dialog.set_directory("/Applications").add_filter("App", &["app"])
+        } else if cfg!(windows) {
+            let programs = std::env::var_os("ProgramFiles").unwrap_or_default();
+            dialog.set_directory(programs).add_filter("App", &["exe", "cmd", "bat"])
+        } else {
+            dialog.set_directory("/usr/bin")
+        };
+        Some(dialog.pick_file().await?.path().to_string_lossy().into_owned())
+    }
+
     /// Asks for a folder to look for repositories in.
     async fn add_folder(self: &Rc<Self>) {
-        let title = self.text(|strings| strings.invoke_folder_prompt());
-        let mut dialog = rfd::AsyncFileDialog::new().set_title(title.as_str());
-        if let Some(window) = self.window.upgrade() {
-            dialog = dialog.set_parent(&window.window().window_handle());
-        }
+        let dialog = self.file_dialog(self.text(|strings| strings.invoke_folder_prompt()));
         let Some(folder) = dialog.pick_folder().await else { return };
         let path = folder.path().to_string_lossy().into_owned();
         if !self.settings.borrow().root_folders.contains(&path) {
             self.update_settings(|settings| settings.root_folders.push(path));
-            self.scan().await;
         }
     }
 

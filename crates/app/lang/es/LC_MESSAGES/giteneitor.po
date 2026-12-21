@@ -63,6 +63,15 @@ msgstr[1] "Y {n} archivos más"
 msgid "Applying Patches (git am)"
 msgstr "Aplicando parches (git am)"
 
+msgid "Apps"
+msgstr "Apps"
+
+msgid "Automatic fetch"
+msgstr "Fetch automático"
+
+msgid "Automatic fetch only runs while the app is in front."
+msgstr "El fetch automático solo se hace con la app en primer plano."
+
 msgid "Base"
 msgstr "Base"
 
@@ -81,6 +90,9 @@ msgstr "Las dos ramas borraron este archivo."
 msgid "Branch names can't contain spaces or ~ ^ : ? * [ \\"
 msgstr "Los nombres de rama no pueden tener espacios ni ~ ^ : ? * [ \\"
 
+msgid "Branch preselected in “Merge Branch…” and offered as the base for new branches. Leave it empty to use the remote's default branch (origin/HEAD)."
+msgstr "Rama preseleccionada en «Traer cambios de otra rama…» y base para crear ramas nuevas. Déjala vacía para usar la rama por defecto del remoto (origin/HEAD)."
+
 msgid "Branch {} created"
 msgstr "Rama {} creada"
 
@@ -90,11 +102,17 @@ msgstr "Rama {} publicada"
 msgid "Branch {}: switch or create another"
 msgstr "Rama {}: cambiar o crear otra"
 
+msgid "Branches"
+msgstr "Ramas"
+
 msgid "Branches Have Diverged"
 msgstr "Rama divergida"
 
 msgid "Cancel"
 msgstr "Cancelar"
+
+msgid "Change…"
+msgstr "Cambiar…"
 
 msgid "Cherry-Pick in Progress"
 msgstr "Cherry-pick en curso"
@@ -108,6 +126,9 @@ msgstr "Elige un repositorio"
 msgid "Choose a version for each block."
 msgstr "Elige una versión para cada bloque."
 
+msgid "Choose an app."
+msgstr "Elige una app."
+
 msgid "Choose for all conflicts"
 msgstr "Elegir para todos los conflictos"
 
@@ -119,6 +140,9 @@ msgstr "Deshacer elecciones"
 
 msgid "Close"
 msgstr "Cerrar"
+
+msgid "Comma-separated; * matches any text (release/*). They show a lock, and pushing to them asks for confirmation. The real protection is enforced by your git server."
+msgstr "Separadas por comas; * vale por cualquier texto (release/*). Se marcan con un candado y hacer push a ellas pide confirmación. El bloqueo real lo hace tu servidor de git."
 
 msgid "Commit"
 msgstr "Commit"
@@ -216,6 +240,9 @@ msgstr "rama actual"
 msgid "Cut"
 msgstr "Cortar"
 
+msgid "Default merge source"
+msgstr "Rama de origen para merges"
+
 msgid "Deleted"
 msgstr "Borrado"
 
@@ -248,10 +275,16 @@ msgstr "Descartando…"
 msgid "Done"
 msgstr "Hecho"
 
+msgid "Editor"
+msgstr "Editor"
+
 msgid "Every change goes in: {n} file"
 msgid_plural "Every change goes in: {n} files"
 msgstr[0] "Entrarán todos los cambios: {n} archivo"
 msgstr[1] "Entrarán todos los cambios: {n} archivos"
+
+msgid "Every {} minutes"
+msgstr "Cada {} minutos"
 
 msgid "Favorites"
 msgstr "Favoritos"
@@ -261,6 +294,9 @@ msgstr "Fetch"
 
 msgid "Fetch All"
 msgstr "Fetch en todos"
+
+msgid "Fetch before merging"
+msgstr "Hacer fetch antes de un merge"
 
 msgid "Fetch complete"
 msgstr "Fetch completado"
@@ -293,6 +329,9 @@ msgstr "Termina o aborta la operación en curso para hacer commit"
 msgid "Folder With Its Own Repository"
 msgstr "Carpeta con su propio repositorio"
 
+msgid "Folders with Repositories"
+msgstr "Carpetas con repos"
+
 msgid "from {}"
 msgstr "desde {}"
 
@@ -304,6 +343,9 @@ msgstr "Git sigue trabajando"
 
 msgid "Help"
 msgstr "Ayuda"
+
+msgid "Hidden Repositories"
+msgstr "Repos ocultos"
 
 msgid "Hide Repository"
 msgstr "Ocultar repo"
@@ -415,6 +457,9 @@ msgstr "ahora"
 msgid "Now on {}"
 msgstr "Ahora en {}"
 
+msgid "Off"
+msgstr "Desactivado"
+
 msgid "Only the File Mode Changed"
 msgstr "Solo cambiaron los permisos"
 
@@ -441,6 +486,9 @@ msgstr "protegida"
 
 msgid "Protected branch: pushing asks for confirmation"
 msgstr "Rama protegida: el push pide confirmación"
+
+msgid "Protected branches"
+msgstr "Ramas protegidas"
 
 msgid "Publish"
 msgstr "Publicar"
@@ -511,8 +559,14 @@ msgstr "rama remota borrada"
 msgid "remote deleted"
 msgstr "remota borrada"
 
+msgid "Remote's default branch"
+msgstr "Rama por defecto del remoto"
+
 msgid "Remove from Favorites"
 msgstr "Quitar de favoritos"
+
+msgid "Remove {}"
+msgstr "Quitar {}"
 
 msgid "Removed:"
 msgstr "Quitada:"
@@ -522,6 +576,9 @@ msgstr "Renombrado"
 
 msgid "Renamed Without Changes"
 msgstr "Renombrado sin cambios"
+
+msgid "Repositories are found up to 3 levels deep. Each subfolder is shown as a group."
+msgstr "Se buscan repos hasta 3 niveles de profundidad. Cada subcarpeta se muestra como grupo."
 
 msgid "Repository"
 msgstr "Repositorio"
@@ -561,6 +618,15 @@ msgstr "Selecciona un repositorio en la barra lateral."
 msgid "Select All"
 msgstr "Seleccionar todo"
 
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Settings…"
+msgstr "Ajustes…"
+
+msgid "Show"
+msgstr "Mostrar"
+
 msgid "Show Anyway"
 msgstr "Mostrar igualmente"
 
@@ -569,6 +635,9 @@ msgstr "Mostrar base"
 
 msgid "Show in Folder"
 msgstr "Mostrar en la carpeta"
+
+msgid "Show {}"
+msgstr "Mostrar {}"
 
 msgid "Smaller Text"
 msgstr "Texto más pequeño"
@@ -608,6 +677,9 @@ msgstr "Cambiar de rama…"
 
 msgid "Switching branch…"
 msgstr "Cambiando de rama…"
+
+msgid "Terminal"
+msgstr "Terminal"
 
 msgid "The <<<<<<< and >>>>>>> lines would be committed as they are."
 msgstr "Las líneas <<<<<<< y >>>>>>> irían al commit tal cual."
@@ -664,6 +736,9 @@ msgstr "Usar toda mi versión"
 
 msgid "Use All of Their Version"
 msgstr "Usar toda la versión entrante"
+
+msgid "Use Default"
+msgstr "Usar la predeterminada"
 
 msgid "Use My Version"
 msgstr "Usar mi versión"
@@ -798,6 +873,9 @@ msgstr "hace {} h"
 
 msgid "{} has no remote with a web page."
 msgstr "{} no tiene un remoto con página web."
+
+msgid "{} min"
+msgstr "{} min"
 
 msgid "{} min ago"
 msgstr "hace {} min"

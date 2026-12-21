@@ -257,6 +257,22 @@ fn the_window_works_on_real_repositories() {
         assert_eq!(other.git(&["status", "--short"]), "UU a.txt");
         assert!(!app.settings.borrow().fetch_before_merge);
 
+        // The settings are applied at once.
+        app.run_in_sidebar(&other.0, SidebarAction::Hide);
+        screen.until("the repository is hidden", || app.repo(&other.0).is_none()).await;
+        window.set_settings_open(true);
+        screen.click(RadioButton, "Automatic fetch: Every 5 minutes").await;
+        assert_eq!(app.settings.borrow().auto_fetch_minutes, 5);
+        screen.search("Protected branches", "main, feat*, ").await;
+        assert!(app.settings.borrow().is_protected("feature"));
+        screen.search("Default merge source", " develop ").await;
+        assert_eq!(app.settings.borrow().merge_source_branch, "develop");
+        screen.button("Show ").await;
+        screen.sees(ListItem, "other, new-idea").await;
+        assert!(app.settings.borrow().hidden_repos.is_empty());
+        screen.button("Close").await;
+        screen.until("the settings closed", || !window.get_settings_open()).await;
+
         // In Spanish.
         slint::select_bundled_translation("es").unwrap();
         screen.sees(Text, "2 repos").await;

@@ -72,6 +72,16 @@ impl Settings {
         }
     }
 
+    /// The protected branches as they are typed: separated by commas.
+    pub fn protected_text(&self) -> String {
+        self.protected_branches.join(", ")
+    }
+
+    pub fn set_protected_text(&mut self, text: &str) {
+        let names = text.split(',').map(str::trim).filter(|name| !name.is_empty());
+        self.protected_branches = names.map(str::to_owned).collect();
+    }
+
     pub fn is_protected(&self, branch: &str) -> bool {
         self.protected_branches.iter().any(|pattern| matches_pattern(pattern, branch))
     }
@@ -212,6 +222,16 @@ impl Storage {
             layout: config.join("window.json"),
             cache: cache.join("repositories.json"),
         }
+    }
+}
+
+/// A path as it is shown: `~` is the home folder, except on Windows, where it is not used.
+pub fn shown_path(path: &str) -> String {
+    let home = std::env::home_dir().filter(|home| !cfg!(windows) && home.parent().is_some());
+    match home.as_ref().and_then(|home| Path::new(path).strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => path.to_owned(),
     }
 }
 

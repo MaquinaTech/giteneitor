@@ -324,6 +324,31 @@ export global Toasts {
     callback act(id: int);
 }
 
+export global Preferences {
+    // Paths, as they are shown.
+    in property <[string]> folders;
+    in property <[string]> hidden;
+    in property <string> protected;
+    in property <string> merge-source;
+    in property <bool> fetch-before-merge;
+    // Minutes. 0: off.
+    in property <int> auto-fetch;
+    in property <string> editor;
+    in property <string> terminal;
+    in property <bool> custom-editor;
+    in property <bool> custom-terminal;
+    callback remove-folder(index: int);
+    callback show-hidden(index: int);
+    callback set-protected(names: string);
+    callback set-merge-source(name: string);
+    callback set-fetch-before-merge(fetch: bool);
+    callback set-auto-fetch(minutes: int);
+    callback choose-editor();
+    callback choose-terminal();
+    callback reset-editor();
+    callback reset-terminal();
+}
+
 // A question or a text over the window.
 export global Dialog {
     in property <bool> open;

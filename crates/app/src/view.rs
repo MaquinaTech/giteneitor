@@ -12,7 +12,9 @@ use crate::app::App;
 use crate::branches::{Choice, age};
 use crate::conflict::Conflict as OpenConflict;
 use crate::document::{Document, Kind, Selection, displayed};
+use crate::openers;
 use crate::repo::{DiffState, Item, LoadedDiff, RepoModel, folder_of};
+use crate::settings::shown_path;
 use crate::tasks::spawn;
 use crate::ui::*;
 
@@ -114,6 +116,8 @@ pub struct View {
     changes: Rc<VecModel<ChangeRow>>,
     history: Rc<VecModel<SharedString>>,
     toasts: Rc<VecModel<ToastRow>>,
+    folders: Rc<VecModel<SharedString>>,
+    hidden: Rc<VecModel<SharedString>>,
     diff: Rc<DiffModel>,
     conflict: Rc<VecModel<ConflictRow>>,
     /// The conflict that `conflict` has the rows of, and its version.
@@ -130,6 +134,8 @@ impl View {
             changes: Rc::default(),
             history: Rc::default(),
             toasts: Rc::default(),
+            folders: Rc::default(),
+            hidden: Rc::default(),
             diff: Rc::default(),
             conflict: Rc::default(),
             drawn: RefCell::default(),
@@ -140,6 +146,8 @@ impl View {
         window.global::<Changes>().set_rows(ModelRc::from(view.changes.clone()));
         window.global::<Commit>().set_history(ModelRc::from(view.history.clone()));
         window.global::<Toasts>().set_rows(ModelRc::from(view.toasts.clone()));
+        window.global::<Preferences>().set_folders(ModelRc::from(view.folders.clone()));
+        window.global::<Preferences>().set_hidden(ModelRc::from(view.hidden.clone()));
         window.global::<Conflict>().set_rows(ModelRc::from(view.conflict.clone()));
         window.global::<Diff>().set_rows(ModelRc::from(view.diff.clone()));
         view
@@ -148,6 +156,7 @@ impl View {
     pub fn render(&self, app: &App) {
         let Some(window) = app.window.upgrade() else { return };
         window.global::<Theme>().set_code_size(app.settings.borrow().code_font_size);
+        self.render_settings(app, &window);
         self.render_sidebar(app, &window);
         self.render_messages(app, &window);
         let repo = app.selected_repo();
@@ -162,6 +171,24 @@ impl View {
             self.draw_conflict(None);
             self.diff.show(None, Selection::default());
         }
+    }
+
+    // MARK: Settings
+
+    fn render_settings(&self, app: &App, window: &MainWindow) {
+        let (ui, settings) = (window.global::<Preferences>(), app.settings.borrow());
+        let paths = |paths: &[String]| paths.iter().map(|path| shown_path(path).into()).collect();
+        sync(&self.folders, paths(&settings.root_folders));
+        sync(&self.hidden, paths(&settings.hidden_repos));
+        ui.set_protected(settings.protected_text().into());
+        ui.set_merge_source(settings.merge_source_branch.as_str().into());
+        ui.set_fetch_before_merge(settings.fetch_before_merge);
+        ui.set_auto_fetch(settings.auto_fetch_minutes as i32);
+        let name = |app: &Option<openers::App>| app.as_ref().map_or("–", |app| &app.name).into();
+        ui.set_editor(name(&app.editor.borrow()));
+        ui.set_terminal(name(&app.terminal.borrow()));
+        ui.set_custom_editor(settings.editor_app_path.is_some());
+        ui.set_custom_terminal(settings.terminal_app_path.is_some());
     }
 
     // MARK: Sidebar
@@ -849,6 +876,48 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
             spawn(async move { repo.save_conflict().await });
         }
     });
+
+    // A second click may come before the first one is drawn.
+    let remove = |paths: &mut Vec<String>, index: i32| {
+        if (index as usize) < paths.len() {
+            paths.remove(index as usize);
+        }
+    };
+    on!(Preferences, on_remove_folder, |app, index| {
+        app.update_settings(|settings| remove(&mut settings.root_folders, index));
+    });
+    on!(Preferences, on_show_hidden, |app, index| {
+        app.update_settings(|settings| remove(&mut settings.hidden_repos, index));
+    });
+    on!(Preferences, on_set_protected, |app, names| app
+        .update_settings(|settings| settings.set_protected_text(&names)));
+    on!(Preferences, on_set_merge_source, |app, name| {
+        app.update_settings(|settings| settings.merge_source_branch = name.trim().into());
+    });
+    on!(Preferences, on_set_fetch_before_merge, |app, fetch| {
+        app.update_settings(|settings| settings.fetch_before_merge = fetch);
+    });
+    on!(Preferences, on_set_auto_fetch, |app, minutes| {
+        app.update_settings(|settings| settings.auto_fetch_minutes = minutes as u32);
+    });
+    on!(Preferences, on_choose_editor, |app| {
+        let app = app.clone();
+        spawn(async move {
+            if let Some(path) = app.choose_app().await {
+                app.update_settings(|settings| settings.editor_app_path = Some(path));
+            }
+        });
+    });
+    on!(Preferences, on_choose_terminal, |app| {
+        let app = app.clone();
+        spawn(async move {
+            if let Some(path) = app.choose_app().await {
+                app.update_settings(|settings| settings.terminal_app_path = Some(path));
+            }
+        });
+    });
+    on!(Preferences, on_reset_editor, |app| app.update_settings(|settings| settings.editor_app_path = None));
+    on!(Preferences, on_reset_terminal, |app| app.update_settings(|settings| settings.terminal_app_path = None));
 
     on!(Toasts, on_hold, |app, id, holding| app.hold_toast(id, holding));
     on!(Toasts, on_close, |app, id| app.close_toast(id));

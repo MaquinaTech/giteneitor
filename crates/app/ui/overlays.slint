@@ -73,6 +73,8 @@ export component Backdrop inherits Rectangle {
     callback escaped;
     callback confirmed;
     callback tab;
+    // The Tab key goes through what is inside, without leaving it.
+    in property <bool> leaves-tab;
     // Off when something inside it takes the keyboard.
     in property <bool> focuses: true;
     background: #00000066;
@@ -90,10 +92,20 @@ export component Backdrop inherits Rectangle {
         key-pressed(event) => {
             if (event.text == Key.Escape) { root.escaped(); }
             if (event.text == Key.Return) { root.confirmed(); }
-            if (event.text == Key.Tab || event.text == Key.Backtab) { root.tab(); }
+            if (event.text == Key.Tab || event.text == Key.Backtab) {
+                // Before this there is only what is behind.
+                if (root.leaves-tab && (event.text == Key.Tab || !self.has-focus)) { return reject; }
+                root.tab();
+            }
             accept
         }
         @children
+        // After the last one, back to the start.
+        if root.leaves-tab: FocusScope {
+            width: 0px;
+            height: 0px;
+            focus-gained => { scope.focus(); }
+        }
     }
 }
 

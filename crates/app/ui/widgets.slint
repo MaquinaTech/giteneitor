@@ -359,10 +359,12 @@ export component TextArea inherits Rectangle {
     }
 }
 
-// A field to search with: an icon, the text and a button to clear it.
-export component SearchField inherits Rectangle {
+// A field for a line of text, with a button to clear it.
+export component TextField inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> placeholder;
+    in property <string> label: placeholder;
+    in property <bool> searches;
     out property <bool> has-focus: input.has-focus;
     callback edited;
     callback accepted;
@@ -376,7 +378,8 @@ export component SearchField inherits Rectangle {
     forward-focus: input;
 
     accessible-role: text-input;
-    accessible-label: placeholder;
+    accessible-label: label;
+    accessible-placeholder-text: placeholder;
     accessible-value: text;
     accessible-action-set-value(value) => { root.text = value; root.edited(); }
 
@@ -391,7 +394,7 @@ export component SearchField inherits Rectangle {
             padding-left: 9px;
             padding-right: 5px;
             spacing: 6px;
-            VerticalLayout { alignment: center; Icon { source: Icons.search; size: 13px; tint: Theme.tertiary; } }
+            if root.searches: VerticalLayout { alignment: center; Icon { source: Icons.search; size: 13px; tint: Theme.tertiary; } }
             Rectangle {
                 horizontal-stretch: 1;
                 clip: true;
@@ -432,6 +435,51 @@ export component SearchField inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+}
+
+export component SearchField inherits TextField {
+    searches: true;
+}
+
+// One of several choices.
+export component ChoiceButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> chosen;
+    callback clicked;
+    height: 22px;
+    border-radius: 6px;
+    horizontal-stretch: 0;
+    background: chosen ? Theme.accent : area.has-hover ? Theme.selection : Theme.hover;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: chosen ? Theme.text : Theme.accent;
+    accessible-role: radio-button;
+    accessible-label: label;
+    accessible-checkable: true;
+    accessible-checked: chosen;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Text {
+            text: root.text;
+            color: root.chosen ? (Theme.dark ? #10243c : #ffffff) : Theme.text;
+            font-size: Theme.small;
+            font-weight: 600;
+            vertical-alignment: center;
         }
     }
 }

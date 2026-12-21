@@ -122,3 +122,23 @@ fn usual_code_folders() {
     let text = |name: &str| home.join(name).to_string_lossy().into_owned();
     assert_eq!(common_code_folders(&home), [text("Projects"), text("source/repos")]);
 }
+
+#[test]
+fn protected_branches_are_typed_separated_by_commas() {
+    let mut settings = Settings::default();
+    assert_eq!(settings.protected_text(), "main, master");
+    settings.set_protected_text(" main ,, release/*, ");
+    assert_eq!(settings.protected_branches, ["main", "release/*"]);
+    assert!(settings.is_protected("release/2") && !settings.is_protected("master"));
+    settings.set_protected_text("");
+    assert!(settings.protected_branches.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn paths_in_the_home_folder_are_shown_short() {
+    let home = std::env::home_dir().unwrap();
+    assert_eq!(settings::shown_path(home.join("Projects/a").to_str().unwrap()), "~/Projects/a");
+    assert_eq!(settings::shown_path(home.to_str().unwrap()), "~");
+    assert_eq!(settings::shown_path("/opt/a"), "/opt/a");
+}

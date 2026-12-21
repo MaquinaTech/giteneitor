@@ -1,0 +1,210 @@
+import { Button, CheckBox, ScrollView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { Action, Actions, Preferences } from "state.slint";
+import { ChoiceButton, Icon, IconButton, Label, TextField } from "widgets.slint";
+import { Backdrop, Card } from "overlays.slint";
+
+component Title inherits Text {
+    color: Theme.text;
+    font-size: Theme.font-size;
+    font-weight: 700;
+}
+
+component Note inherits Text {
+    color: Theme.secondary;
+    font-size: Theme.small;
+    wrap: word-wrap;
+}
+
+// A group of settings in a box.
+component Box inherits Rectangle {
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.hover;
+    VerticalLayout {
+        padding: 10px;
+        padding-left: 12px;
+        spacing: 8px;
+        @children
+    }
+}
+
+// What is being set on the left, and how on the right.
+component Setting inherits HorizontalLayout {
+    in property <string> name;
+    spacing: 10px;
+    min-height: 28px;
+    Label { text: root.name; width: 170px; }
+    @children
+}
+
+component AppSetting inherits Setting {
+    in property <string> app;
+    in property <bool> custom;
+    callback change;
+    callback reset;
+    Label { text: root.app; horizontal-stretch: 1; color: Theme.secondary; }
+    if root.custom: Button { text: @tr("Use Default"); clicked => { root.reset(); } }
+    Button {
+        text: @tr("Change…");
+        accessible-label: root.name + ": " + self.text;
+        clicked => { root.change(); }
+    }
+}
+
+export component SettingsOverlay inherits Backdrop {
+    callback close;
+    leaves-tab: true;
+    escaped => { root.close(); }
+    clicked => { root.close(); }
+    accessible-role: groupbox;
+    accessible-label: @tr("Settings");
+
+    Card {
+        width: min(600px, root.width - 40px);
+        height: min(header.preferred-height + content.preferred-height + 6px, root.height - 40px);
+        VerticalLayout {
+            header := HorizontalLayout {
+                padding: 12px;
+                padding-left: 20px;
+                Text {
+                    text: @tr("Settings");
+                    color: Theme.text;
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                IconButton {
+                    icon: Icons.close;
+                    icon-size: 11px;
+                    tint: Theme.secondary;
+                    label: @tr("Close");
+                    clicked => { root.close(); }
+                }
+            }
+            scroll := ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+                content-height: content.preferred-height;
+                content := VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: scroll.visible-width;
+                    height: self.preferred-height;
+                    padding: 20px;
+                    padding-top: 4px;
+                    spacing: 7px;
+
+                    Title { text: @tr("Folders with Repositories"); }
+                    Box {
+                        for folder[index] in Preferences.folders: HorizontalLayout {
+                            spacing: 8px;
+                            VerticalLayout { alignment: center; Icon { source: Icons.folder; } }
+                            Label { text: folder; horizontal-stretch: 1; }
+                            IconButton {
+                                icon: Icons.minus-circle;
+                                tint: Theme.secondary;
+                                label: @tr("Remove {}", folder);
+                                clicked => { Preferences.remove-folder(index); }
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            Button { text: @tr("Add Folder…"); clicked => { Actions.run(Action.add-folder); } }
+                        }
+                    }
+                    Note { text: @tr("Repositories are found up to 3 levels deep. Each subfolder is shown as a group."); }
+
+                    if Preferences.hidden.length > 0: Title { text: @tr("Hidden Repositories"); }
+                    if Preferences.hidden.length > 0: Box {
+                        for repo[index] in Preferences.hidden: HorizontalLayout {
+                            spacing: 8px;
+                            Label { text: repo; horizontal-stretch: 1; }
+                            Button {
+                                text: @tr("Show");
+                                accessible-label: @tr("Show {}", repo);
+                                clicked => { Preferences.show-hidden(index); }
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 6px; }
+                    Title { text: @tr("Branches"); }
+                    Box {
+                        Setting {
+                            name: @tr("Protected branches");
+                            TextField {
+                                horizontal-stretch: 1;
+                                label: @tr("Protected branches");
+                                placeholder: "main, master, release/*";
+                                // Not bound: what is typed is not always what is stored ("main, ").
+                                init => { self.text = Preferences.protected; }
+                                edited => { Preferences.set-protected(self.text); }
+                            }
+                        }
+                        Note {
+                            text: @tr("Comma-separated; * matches any text (release/*). They show a lock, and pushing to them asks for confirmation. The real protection is enforced by your git server.");
+                        }
+                        Rectangle { height: 1px; background: Theme.border; }
+                        Setting {
+                            name: @tr("Default merge source");
+                            TextField {
+                                horizontal-stretch: 1;
+                                label: @tr("Default merge source");
+                                placeholder: @tr("Remote's default branch");
+                                init => { self.text = Preferences.merge-source; }
+                                edited => { Preferences.set-merge-source(self.text); }
+                            }
+                        }
+                        Note {
+                            text: @tr("Branch preselected in “Merge Branch…” and offered as the base for new branches. Leave it empty to use the remote's default branch (origin/HEAD).");
+                        }
+                        CheckBox {
+                            text: @tr("Fetch before merging");
+                            checked: Preferences.fetch-before-merge;
+                            toggled => { Preferences.set-fetch-before-merge(self.checked); }
+                        }
+                    }
+
+                    Rectangle { height: 6px; }
+                    Title { text: @tr("Automatic fetch"); }
+                    Box {
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 4px;
+                            for minutes in [0, 5, 15, 30]: ChoiceButton {
+                                text: minutes == 0 ? @tr("Off") : @tr("{} min", minutes);
+                                label: minutes == 0 ? @tr("Automatic fetch") + ": " + @tr("Off")
+                                    : @tr("Automatic fetch") + ": " + @tr("Every {} minutes", minutes);
+                                chosen: Preferences.auto-fetch == minutes;
+                                clicked => { Preferences.set-auto-fetch(minutes); }
+                            }
+                        }
+                        Note { text: @tr("Automatic fetch only runs while the app is in front."); }
+                    }
+
+                    Rectangle { height: 6px; }
+                    Title { text: @tr("Apps"); }
+                    Box {
+                        AppSetting {
+                            name: @tr("Editor");
+                            app: Preferences.editor;
+                            custom: Preferences.custom-editor;
+                            change => { Preferences.choose-editor(); }
+                            reset => { Preferences.reset-editor(); }
+                        }
+                        AppSetting {
+                            name: @tr("Terminal");
+                            app: Preferences.terminal;
+                            custom: Preferences.custom-terminal;
+                            change => { Preferences.choose-terminal(); }
+                            reset => { Preferences.reset-terminal(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

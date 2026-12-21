@@ -209,6 +209,7 @@ fn stopping_git_removes_its_lock_in_a_desktop_app() {
     unsafe { windows_sys::Win32::System::Console::FreeConsole() };
     // The Ctrl+C also reaches this process: at the wrong moment, it would end it.
     let fastest = (0..20).map(|_| check_stopping_removes_the_lock()).min().unwrap();
-    // Longer means that this process waited in vain for its own Ctrl+C.
-    assert!(fastest < Duration::from_secs(1), "{fastest:?}");
+    // What a hook that ignores the Ctrl+C is given before it is killed. Another second would mean that this process
+    // waited in vain for its own Ctrl+C.
+    assert!(fastest < crate::process::KILL_GRACE + Duration::from_millis(500), "{fastest:?}");
 }
