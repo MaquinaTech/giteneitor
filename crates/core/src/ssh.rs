@@ -12,35 +12,38 @@ const TIMEOUT: Duration = Duration::from_secs(2);
 /// `None` if it cannot be read.
 ///
 /// Asks `ssh -G <alias>`, which only evaluates the configuration and never connects. Each alias is resolved once per
-/// launch.
+/// launch, unless `ssh` could not answer in time: then it is asked again the next time.
 pub(crate) fn host_name(alias: &str, environment: &Environment) -> Option<String> {
     static CACHE: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
     let cache = || CACHE.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(cached) = cache().get(alias) {
         return cached.clone();
     }
-    let resolved = resolve(alias, environment);
+    let resolved = resolve(alias, environment).ok()?;
     cache().insert(alias.to_owned(), resolved.clone());
     resolved
 }
 
-fn resolve(alias: &str, environment: &Environment) -> Option<String> {
+/// `Err` if there is no answer: `ssh` did not run or did not finish.
+fn resolve(alias: &str, environment: &Environment) -> Result<Option<String>, ()> {
     // A host name never starts with `-` and has no spaces: anything else could read as an option.
     if !is_plain_host(alias) {
-        return None;
+        return Ok(None);
     }
+    let Some(executable) = executable(environment) else { return Ok(None) };
     let process = ChildProcess {
-        executable: &executable(environment)?,
+        executable: &executable,
         arguments: &["-G", "--", alias],
         directory: &paths::home(),
         environment,
         input: None,
     };
-    let output = process.run(Limits { timeout: Some(TIMEOUT), ..Default::default() }, &CancelToken::new()).ok()?;
+    let limits = Limits { timeout: Some(TIMEOUT), ..Default::default() };
+    let output = process.run(limits, &CancelToken::new()).map_err(|_| ())?;
     if output.exit_code != 0 {
-        return None;
+        return Ok(None);
     }
-    host_name_from_config(&String::from_utf8_lossy(&output.stdout))
+    Ok(host_name_from_config(&String::from_utf8_lossy(&output.stdout)))
 }
 
 fn executable(environment: &Environment) -> Option<PathBuf> {

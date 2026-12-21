@@ -96,10 +96,12 @@ fn host_name_from_ssh_config() {
     assert!(!is_plain_host("-oProxyCommand=x") && !is_plain_host("a b") && !is_plain_host(""));
 }
 
-/// The real `ssh -G` reads the configuration without connecting.
+/// The real `ssh -G` reads the configuration without connecting. On a busy machine it may not answer in time, but that
+/// is not remembered: asking again works.
 #[test]
 fn host_name_with_the_real_ssh() {
-    assert_eq!(host_name("github.com", &Environment::current()).as_deref(), Some("github.com"));
+    let name = (0..5).find_map(|_| host_name("github.com", &Environment::current()));
+    assert_eq!(name.as_deref(), Some("github.com"));
     assert_eq!(host_name("-oProxyCommand=false", &Environment::current()), None);
 }
 
