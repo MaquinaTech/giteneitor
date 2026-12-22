@@ -280,6 +280,9 @@ fn the_window_works_on_real_repositories() {
         // The settings are applied at once.
         app.run_in_sidebar(&other.0, SidebarAction::Hide);
         screen.until("the repository is hidden", || app.repo(&other.0).is_none()).await;
+        // Tall, so that nothing has to be scrolled into view.
+        let size = window.window().size();
+        window.window().set_size(slint::PhysicalSize::new(size.width, 2400));
         window.set_settings_open(true);
         screen.click(RadioButton, "Automatic fetch: Every 5 minutes").await;
         assert_eq!(app.settings.borrow().auto_fetch_minutes, 5);
@@ -292,6 +295,7 @@ fn the_window_works_on_real_repositories() {
         assert!(app.settings.borrow().hidden_repos.is_empty());
         screen.button("Close").await;
         screen.until("the settings closed", || !window.get_settings_open()).await;
+        window.window().set_size(size);
 
         // In Spanish.
         slint::select_bundled_translation("es").unwrap();

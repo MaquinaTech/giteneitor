@@ -117,7 +117,7 @@ fn connecting_keeps_what_the_user_has() {
             let connected = changed(&settings, agent, Some(program)).unwrap();
             assert_eq!(connected["hooks"]["Stop"][0], mine);
             assert_eq!(connected["hooks"]["Stop"].as_array().unwrap().len(), 2);
-            assert!(connected["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"].as_str().unwrap().contains("g"));
+            assert_eq!(connected["hooks"]["UserPromptSubmit"].as_array().unwrap().len(), 1);
             // Again, or from another place: there is only one.
             assert_eq!(changed(&connected, agent, Some(program)).unwrap(), connected);
             let moved = changed(&connected, agent, Some("/other/g")).unwrap();
