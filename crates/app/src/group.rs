@@ -77,7 +77,9 @@ impl Group {
 
 impl App {
     pub fn repos_in(&self, group: &str) -> Vec<Rc<RepoModel>> {
-        self.repos.borrow().iter().filter(|repo| repo.group.borrow().as_deref() == Some(group)).cloned().collect()
+        // Not the worktrees: each one has its own branch, which is the reason for having them.
+        let is_in = |repo: &&Rc<RepoModel>| repo.group.borrow().as_deref() == Some(group) && !repo.is_worktree();
+        self.repos.borrow().iter().filter(is_in).cloned().collect()
     }
 
     /// Shows a group instead of a repository.

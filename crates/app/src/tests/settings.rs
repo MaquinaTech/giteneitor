@@ -30,6 +30,9 @@ fn reads_and_keeps_the_preferences_of_the_swift_app() {
     let json = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
     let mut expected = json(FROM_SWIFT);
     expected["codeFontSize"] = 13.0.into();
+    for new in ["checkForUpdates", "showPullRequests"] {
+        expected[new] = true.into();
+    }
     assert_eq!(json(&fs::read_to_string(&file).unwrap()), expected);
 }
 

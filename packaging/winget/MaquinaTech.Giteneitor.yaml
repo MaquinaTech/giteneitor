@@ -1,0 +1,8 @@
+# Template: scripts/package-managers.sh fills it in from a published release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.version.1.28.0.schema.json
+
+PackageIdentifier: MaquinaTech.Giteneitor
+PackageVersion: @VERSION@
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.28.0

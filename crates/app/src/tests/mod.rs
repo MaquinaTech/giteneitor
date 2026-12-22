@@ -1,6 +1,8 @@
+mod agents;
 mod branches;
 mod conflict;
 mod document;
+mod github;
 mod settings;
 mod translations;
 mod window;

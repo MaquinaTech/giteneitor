@@ -9,17 +9,22 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use giteneitor_core::{
-    Changes, Environment, FileChange, GitRunner, RepoWatcher, fuzzy_filter, load_shell_environment, scan_roots,
+    Changes, Environment, FileChange, FolderWatcher, GitRunner, RepoWatcher, RestorePoint, fuzzy_filter,
+    load_shell_environment, scan_roots,
 };
 use slint::{ComponentHandle, SharedString};
 
+use crate::agents::connect::{self, Connection};
+use crate::agents::{Agent, Session, State, Store};
 use crate::branches::Panel;
+use crate::github::RELEASES;
 use crate::group::Group;
 use crate::openers;
 use crate::palette::Palette;
 use crate::repo::{Item, RepoModel};
+use crate::restore::Points;
 use crate::settings::{self, CODE_FONT_SIZE, Cache, CachedRepo, Layout, Settings, Storage};
-use crate::tasks::{Signal, blocking, for_each, sleep, spawn};
+use crate::tasks::{Queue, Signal, blocking, for_each, sleep, spawn};
 use crate::tray::TrayIcon;
 use crate::ui::{Action, Activity, BranchPurpose, FileAction, MainWindow, SidebarAction, Strings, ToastStyle};
 use crate::view::View;
@@ -29,14 +34,23 @@ const SCAN_DEPTH: usize = 3;
 /// git processes at the same time when everything is refreshed.
 pub const PARALLEL: usize = 4;
 
+/// What the button of a message does.
+#[derive(Clone)]
+pub enum ToastAction {
+    /// Opens an address.
+    Open(String),
+    /// Puts files back in a repository.
+    Restore(PathBuf, Box<RestorePoint>),
+}
+
 /// A short message over the window. It goes away by itself unless the pointer is over it.
 pub struct Toast {
     pub id: i32,
     pub style: ToastStyle,
     pub message: SharedString,
     pub details: Option<String>,
-    /// A button's title and the address it opens.
-    pub action: Option<(SharedString, String)>,
+    /// A button's title and what it does.
+    pub action: Option<(SharedString, ToastAction)>,
     /// Restarted while the pointer is over it.
     expires: Cell<Option<Instant>>,
 }
@@ -74,10 +88,24 @@ pub struct App {
     /// The panel to choose a branch, when it is open.
     pub branches: RefCell<Option<Panel>>,
     pub palette: RefCell<Option<Palette>>,
+    /// The restore points of a repository, when they are open.
+    pub points: RefCell<Option<Points>>,
     pub tray: RefCell<Option<TrayIcon>>,
     pub is_scanning: Cell<bool>,
     pub editor: RefCell<Option<openers::App>>,
     pub terminal: RefCell<Option<openers::App>>,
+    /// What the agents and the app tell each other.
+    pub agents: Store,
+    sessions: RefCell<Vec<Session>>,
+    /// The turns that ended and the user has already attended to: when each session's did.
+    seen_sessions: RefCell<HashMap<String, u64>>,
+    agents_watcher: RefCell<Option<FolderWatcher>>,
+    reads_agents: Cell<bool>,
+    /// The work that nobody is waiting for.
+    pub background: Rc<Queue>,
+    pub connections: RefCell<HashMap<Agent, Connection>>,
+    pub versions_asked: Cell<u64>,
+    pub newest_version: RefCell<String>,
 
     /// `None` in diagnostic mode: nothing is read or written.
     storage: Option<Storage>,
@@ -123,7 +151,7 @@ pub fn may_end() -> bool {
 
 impl App {
     /// With a `root` it shows only the repositories in that folder, and neither reads nor writes the user's preferences.
-    pub fn start(window: &MainWindow, root: Option<String>) -> Rc<Self> {
+    pub fn start(window: &MainWindow, root: Option<String>, agents: Store) -> Rc<Self> {
         let storage = root.is_none().then(Storage::standard);
         let settings = match (&storage, root) {
             (Some(storage), _) => Settings::load(&storage.settings),
@@ -152,6 +180,16 @@ impl App {
             question: RefCell::default(),
             branches: RefCell::default(),
             palette: RefCell::default(),
+            points: RefCell::default(),
+            agents,
+            sessions: RefCell::default(),
+            seen_sessions: RefCell::new(cache.seen_sessions.clone()),
+            agents_watcher: RefCell::default(),
+            reads_agents: Cell::default(),
+            background: Rc::default(),
+            connections: RefCell::default(),
+            versions_asked: Cell::new(cache.versions_asked),
+            newest_version: RefCell::new(cache.newest_version.clone()),
             tray: RefCell::default(),
             is_scanning: Cell::default(),
             storage,
@@ -178,6 +216,8 @@ impl App {
         app.changed();
         let starting = app.clone();
         spawn(async move { starting.start_up().await });
+        app.follow_agents();
+        spawn(app.clone().follow_github());
         app
     }
 
@@ -197,7 +237,7 @@ impl App {
         if cache.roots == settings.root_folders && cache.hidden == settings.hidden_repos {
             let runner = self.runner.borrow().clone();
             let repos = cache.repos.into_iter().map(|cached| {
-                let repo = RepoModel::new(self, cached.path, cached.group, runner.clone());
+                let repo = RepoModel::new(self, cached.path, cached.group, cached.main, runner.clone());
                 *repo.status.borrow_mut() = cached.status.map(Rc::new);
                 repo.operation.set(cached.operation);
                 repo
@@ -301,6 +341,14 @@ impl App {
         self.is_active.get()
     }
 
+    pub fn has_storage(&self) -> bool {
+        self.storage.is_some()
+    }
+
+    pub fn runner(&self) -> GitRunner {
+        self.runner.borrow().clone()
+    }
+
     pub fn is_favorite(&self, repo: &RepoModel) -> bool {
         self.settings.borrow().favorites.iter().any(|path| Path::new(path) == repo.path)
     }
@@ -325,7 +373,11 @@ impl App {
         self.save_later();
         if let Some(repo) = self.selected_repo() {
             repo.refresh(true);
-            spawn(async move { repo.load_remote(false).await });
+            spawn(async move {
+                repo.load_comments().await;
+                repo.load_remote(false).await;
+                repo.load_pull_request();
+            });
         }
         self.changed();
     }
@@ -333,7 +385,9 @@ impl App {
     /// Leaves what is on screen, and frees the memory that only it needed.
     pub fn deselect(&self) {
         self.close_branches();
+        self.close_restore_points();
         if let Some(previous) = self.selected_repo() {
+            self.attended(&previous);
             previous.deselected();
         }
         *self.selected.borrow_mut() = None;
@@ -362,20 +416,24 @@ impl App {
         let runner = self.runner.borrow().clone();
         let repos: Vec<Rc<RepoModel>> = found
             .into_iter()
-            .filter(|found| !hidden.contains(&found.path))
+            .filter(|found| {
+                !hidden.contains(&found.path) && !found.main.as_ref().is_some_and(|main| hidden.contains(main))
+            })
             .map(|found| match self.repo(&found.path) {
                 // The same one: it may have a message being written, or something running.
                 Some(repo) => {
                     *repo.group.borrow_mut() = found.group;
+                    *repo.main.borrow_mut() = found.main;
                     repo
                 }
-                None => RepoModel::new(self, found.path, found.group, runner.clone()),
+                None => RepoModel::new(self, found.path, found.group, found.main, runner.clone()),
             })
             .collect();
         let is_same = {
             let old = self.repos.borrow();
             old.len() == repos.len() && old.iter().zip(&repos).all(|(old, new)| Rc::ptr_eq(old, new))
         };
+        self.forget_comments(&repos);
         *self.repos.borrow_mut() = repos;
         if self.selected.borrow().is_some() && self.selected_repo().is_none() {
             self.select(None);
@@ -576,6 +634,7 @@ impl App {
         let entry = |repo: &Rc<RepoModel>| CachedRepo {
             path: repo.path.clone(),
             group: repo.group.borrow().clone(),
+            main: repo.main.borrow().clone(),
             status: repo
                 .status
                 .borrow()
@@ -588,6 +647,9 @@ impl App {
         if let Some(environment) = &*self.environment.borrow() {
             cache.set_environment(environment);
         }
+        cache.seen_sessions = self.seen_sessions.borrow().clone();
+        cache.versions_asked = self.versions_asked.get();
+        cache.newest_version = self.newest_version.borrow().clone();
         let (storage, writing) = (self.storage.clone(), self.writing.clone());
         move || {
             let _writing = writing.lock().unwrap_or_else(PoisonError::into_inner);
@@ -597,7 +659,7 @@ impl App {
         }
     }
 
-    fn save_cache(&self) {
+    pub fn save_cache(&self) {
         let write = self.cache_writer();
         spawn(async move { blocking(write).await });
     }
@@ -627,7 +689,8 @@ impl App {
 
     async fn fetch_all(self: &Rc<Self>, quiet: bool) {
         let mut repos = self.repos.borrow().clone();
-        repos.retain(|repo| !repo.needs_permission());
+        // A worktree shares what is fetched with its repository.
+        repos.retain(|repo| !repo.needs_permission() && !repo.is_worktree());
         let count = repos.len();
         let failed = Rc::new(RefCell::new(Vec::new()));
         let failures = failed.clone();
@@ -658,7 +721,7 @@ impl App {
 
     pub fn toast(
         &self, style: ToastStyle, message: impl Into<SharedString>, details: Option<String>,
-        action: Option<(SharedString, String)>,
+        action: Option<(SharedString, ToastAction)>,
     ) {
         let id = self.next_toast.get();
         self.next_toast.set(id + 1);
@@ -727,20 +790,27 @@ impl App {
     }
 
     pub fn act_on_toast(&self, id: i32) {
-        if let Some(Some((_, address))) = self.with_toast(id, |toast| toast.action.clone()) {
-            self.open_web(&address);
+        match self.with_toast(id, |toast| toast.action.clone()).flatten() {
+            Some((_, ToastAction::Open(address))) => self.open_web(&address),
+            Some((_, ToastAction::Restore(path, point))) => {
+                if let Some(repo) = self.repo(&path) {
+                    spawn(repo.restore(*point));
+                }
+            }
+            None => {}
         }
         self.close_toast(id);
     }
 
     /// Asks over the window. 0: cancel, 1: confirm, 2: the alternative. Only one question at a time: another one
     /// meanwhile is cancelled.
-    async fn ask(&self, question: Question) -> i32 {
+    pub async fn ask(&self, question: Question) -> i32 {
         if self.question.borrow().is_some() {
             return 0;
         }
         self.close_branches();
         self.close_palette();
+        self.close_restore_points();
         let open = Rc::new(OpenQuestion { question, answer: Cell::default(), answered: Rc::default() });
         let answered = open.answered.wait();
         *self.question.borrow_mut() = Some(open.clone());
@@ -795,7 +865,7 @@ impl App {
         self.report_opening(openers::show_in_files(path), &path.display().to_string());
     }
 
-    async fn open_repo_web(&self, repo: &RepoModel) {
+    async fn open_repo_web(&self, repo: &Rc<RepoModel>) {
         repo.load_remote(false).await;
         let web = repo.web.borrow().clone();
         match web {
@@ -820,6 +890,7 @@ impl App {
             Action::Palette if self.palette.borrow().is_some() => self.close_palette(),
             Action::Palette => self.open_palette(),
             Action::Scan => spawn(async move { app.scan().await }),
+            Action::OpenRelease => self.open_web(RELEASES),
             Action::BiggerText => self.change_code_size(Some(1.0)),
             Action::SmallerText => self.change_code_size(Some(-1.0)),
             Action::ActualSize => self.change_code_size(None),
@@ -848,10 +919,20 @@ impl App {
                     self.open_web(&address);
                 }
             }
+            Action::OpenPullRequest => {
+                let address = repo.pull_request.borrow().as_ref().map(|found| found.url.clone());
+                if let Some(address) = address {
+                    self.open_web(&address);
+                }
+            }
+            Action::ReviewBranch if repo.can_review() => repo.set_reviewing(!repo.reviewing.get()),
+            Action::RestorePoints if !repo.needs_permission() => self.open_restore_points(repo),
             Action::SwitchBranch => self.open_branches(repo, BranchPurpose::Switch),
             // The rest write in the repository, one at a time.
             _ if repo.is_busy() => {}
             Action::MergeBranch if repo.can_merge() => self.open_branches(repo, BranchPurpose::Merge),
+            Action::NewWorktree if repo.head().commit.is_some() => self.open_branches(repo, BranchPurpose::Worktree),
+            Action::RemoveWorktree => spawn(app.remove_worktree(repo)),
             Action::Commit => spawn(async move { repo.commit(false).await }),
             Action::CommitAndPush => spawn(async move { repo.commit(true).await }),
             Action::Fetch => spawn(async move { repo.fetch().await }),
@@ -885,6 +966,11 @@ impl App {
             SidebarAction::OpenTerminal => self.open_in_terminal(path),
             SidebarAction::ShowInFiles => self.show_in_files(path),
             SidebarAction::OpenWeb => spawn(async move { app.open_repo_web(&repo).await }),
+            SidebarAction::NewWorktree => {
+                self.select(Some(path.to_owned()));
+                self.run(Action::NewWorktree);
+            }
+            SidebarAction::RemoveWorktree => spawn(app.remove_worktree(repo)),
             SidebarAction::Hide => {
                 let text = path.to_string_lossy().into_owned();
                 self.update_settings(|settings| {
@@ -900,7 +986,15 @@ impl App {
 
     pub fn run_on_files(self: &Rc<Self>, action: FileAction) {
         let Some(repo) = self.selected_repo() else { return };
-        let selected = repo.selected_changes();
+        let selected = if repo.reviewing.get() {
+            // Of the whole branch only one file is selected, and part of it may be committed.
+            if !matches!(action, FileAction::OpenEditor | FileAction::ShowInFiles | FileAction::CopyPaths) {
+                return;
+            }
+            repo.shown_change().into_iter().collect()
+        } else {
+            repo.selected_changes()
+        };
         let paths = |staged: bool| -> Vec<String> {
             selected
                 .iter()
@@ -991,6 +1085,136 @@ impl App {
         let path = folder.path().to_string_lossy().into_owned();
         if !self.settings.borrow().root_folders.contains(&path) {
             self.update_settings(|settings| settings.root_folders.push(path));
+        }
+    }
+
+    // MARK: Agents
+
+    /// Reads what the agents say, now and each time that they say something.
+    fn follow_agents(self: &Rc<Self>) {
+        let store = self.agents.clone();
+        let app = self.clone();
+        spawn(async move {
+            let watcher = blocking(move || {
+                store.create().ok()?;
+                FolderWatcher::start(store.folder(), || {
+                    slint::invoke_from_event_loop(|| {
+                        let app = APP.with(|slot| slot.borrow().clone());
+                        if let Some(app) = app {
+                            app.read_agents();
+                        }
+                    })
+                    .ok();
+                })
+            });
+            *app.agents_watcher.borrow_mut() = watcher.await;
+            app.read_agents();
+        });
+    }
+
+    fn read_agents(self: &Rc<Self>) {
+        // Several files change at once.
+        if self.reads_agents.replace(true) {
+            return;
+        }
+        let app = self.clone();
+        spawn(async move {
+            sleep(Duration::from_millis(100)).await;
+            app.reads_agents.set(false);
+            let store = app.agents.clone();
+            let sessions = blocking(move || store.sessions()).await;
+            app.seen_sessions
+                .borrow_mut()
+                .retain(|id, at| sessions.iter().any(|session| session.id() == *id && session.at <= *at));
+            *app.sessions.borrow_mut() = sessions;
+            if let Some(repo) = app.selected_repo() {
+                repo.load_comments().await;
+            }
+            app.changed();
+        });
+    }
+
+    /// The sessions that work in the folder of a repository, or in one inside of it.
+    pub fn sessions_in(&self, repo: &RepoModel) -> Vec<Session> {
+        let repos = self.repos.borrow();
+        let is_nearest = |session: &&Session| {
+            session.cwd.starts_with(&repo.real_path)
+                && !repos.iter().any(|other| {
+                    other.real_path != repo.real_path
+                        && other.real_path.starts_with(&repo.real_path)
+                        && session.cwd.starts_with(&other.real_path)
+                })
+        };
+        self.sessions.borrow().iter().filter(is_nearest).cloned().collect()
+    }
+
+    /// What matters most to the user of the agents in a repository. A turn that ended and was attended to does not.
+    pub fn agent_in(&self, repo: &RepoModel) -> Option<Session> {
+        let seen = self.seen_sessions.borrow();
+        let is_new = |session: &Session| {
+            session.state != State::Finished || seen.get(&session.id()).is_none_or(|at| *at < session.at)
+        };
+        // The newest of the most urgent ones: they come in that order.
+        let sessions = self.sessions_in(repo).into_iter().filter(is_new);
+        sessions.reduce(|one, other| if other.state > one.state { other } else { one })
+    }
+
+    /// The user looked at the repository and goes on to something else.
+    fn attended(&self, repo: &RepoModel) {
+        let finished = self.sessions_in(repo).into_iter().filter(|session| session.state == State::Finished);
+        self.seen_sessions.borrow_mut().extend(finished.map(|session| (session.id(), session.at)));
+    }
+
+    pub async fn load_connections(&self) {
+        let environment = self.runner().environment().clone();
+        let read = move || Agent::ALL.map(|agent| (agent, connect::connection(agent, &environment)));
+        *self.connections.borrow_mut() = blocking(read).await.into_iter().collect();
+        self.changed();
+    }
+
+    /// Shows what would change in the configuration of an agent, and does it if the user agrees.
+    pub async fn connect_agent(self: Rc<Self>, agent: Agent, connects: bool) {
+        let environment = self.runner().environment().clone();
+        let known = environment.clone();
+        let plan = blocking(move || connect::plan(agent, connects, &known)).await;
+        let result = match plan {
+            Err(problem) => Err(problem),
+            Ok(plan) => {
+                let file = settings::shown_path(&plan.file.to_string_lossy());
+                let copy = settings::shown_path(&plan.copy().to_string_lossy());
+                let name: SharedString = agent.name().into();
+                let question = Question {
+                    title: self.text(|strings| strings.invoke_connect_question(name.clone(), connects)),
+                    message: self.text(|strings| {
+                        strings.invoke_connect_message(name.clone(), file.into(), copy.into(), connects)
+                    }),
+                    details: plan.added.as_str().into(),
+                    confirm: self.text(|strings| strings.invoke_connect(connects)),
+                    ..Default::default()
+                };
+                if !self.confirm(question).await {
+                    return;
+                }
+                blocking(move || plan.apply(&environment)).await
+            }
+        };
+        self.load_connections().await;
+        match result {
+            Ok(has_server) => {
+                let is_codex = agent == Agent::Codex;
+                let message = self.text(|strings| strings.invoke_connected(agent.name().into(), connects, is_codex));
+                if has_server {
+                    self.toast(ToastStyle::Success, message, None, None);
+                } else {
+                    let command = connect::server_command(agent, connects);
+                    let details = self.text(|strings| strings.invoke_server_problem(command.into(), connects));
+                    self.toast(ToastStyle::Warning, message, Some(details.into()), None);
+                }
+            }
+            Err(problem) => {
+                let message = self.text(|strings| strings.invoke_connection_problem(problem));
+                self.toast(ToastStyle::Error, message, None, None);
+            }
         }
     }
 

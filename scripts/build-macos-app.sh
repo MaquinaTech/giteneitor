@@ -3,6 +3,8 @@
 #
 #   ./scripts/build-macos-app.sh [folder]     # folder: where Giteneitor.app goes, target/macos by default
 #   GITENEITOR_UNIVERSAL=1 ./scripts/build-macos-app.sh     # for Apple silicon and Intel, not only for this Mac
+#   GITENEITOR_SIGN_IDENTITY="Developer ID Application: Name (TEAMID)" ./scripts/build-macos-app.sh
+#       # signs with that identity (hardened runtime, secure timestamp) instead of ad hoc
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -43,6 +45,13 @@ if [[ ! -f "$ICON" || "$ROOT/scripts/make-icon.swift" -nt "$ICON" ]]; then
 fi
 cp "$ICON" "$APP/Contents/Resources/AppIcon.icns"
 
-echo "→ Signing (ad-hoc)…"
-codesign --force --sign - --timestamp=none "$APP"
+if [[ -n "${GITENEITOR_SIGN_IDENTITY:-}" ]]; then
+    echo "→ Signing (Developer ID, hardened runtime)…"
+    # No entitlements: the app only starts other programs (git, hooks, editors), which the hardened runtime allows.
+    codesign --force --options runtime --timestamp --sign "$GITENEITOR_SIGN_IDENTITY" "$APP"
+    codesign --verify --strict --verbose=2 "$APP"
+else
+    echo "→ Signing (ad-hoc)…"
+    codesign --force --sign - --timestamp=none "$APP"
+fi
 echo "✓ $APP ($(du -sh "$APP" | cut -f1))"

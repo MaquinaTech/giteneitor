@@ -143,7 +143,7 @@ impl Repository {
     }
 
     /// Runs git with the repository's `core.fsmonitor` policy, before the other global options.
-    fn git_with(&self, arguments: &[&str], options: RunOptions) -> Result<GitOutput> {
+    pub(crate) fn git_with(&self, arguments: &[&str], options: RunOptions) -> Result<GitOutput> {
         // Every time: another program may have changed the configuration.
         let programs = self.programs()?;
         if !programs.is_empty() && programs != self.allowed {
@@ -155,17 +155,17 @@ impl Repository {
         self.runner.run(arguments, &self.path, options)
     }
 
-    fn git(&self, arguments: &[&str]) -> Result<GitOutput> {
+    pub(crate) fn git(&self, arguments: &[&str]) -> Result<GitOutput> {
         self.git_with(arguments, RunOptions::default())
     }
 
     /// Runs a command that only looks at the disk.
-    fn read(&self, arguments: &[&str]) -> Result<GitOutput> {
+    pub(crate) fn read(&self, arguments: &[&str]) -> Result<GitOutput> {
         self.git_with(arguments, RunOptions { offline: true, timeout: Some(READ_TIMEOUT), ..Default::default() })
     }
 
     /// Like `read`, but returns the output also when git fails.
-    fn try_read(&self, arguments: &[&str]) -> Result<GitOutput> {
+    pub(crate) fn try_read(&self, arguments: &[&str]) -> Result<GitOutput> {
         let timeout = Some(READ_TIMEOUT);
         self.git_with(arguments, RunOptions { offline: true, allow_failure: true, timeout, ..Default::default() })
     }
@@ -252,54 +252,84 @@ impl Repository {
         if change.is_conflicted() || change.is_directory() {
             return Ok(None);
         }
+        if change.is_untracked()
+            && !staged
+            && let Some(diff) = self.new_file_diff(&change.path, max_bytes)
+        {
+            return Ok(Some(diff));
+        }
         let context = format!("-U{context_lines}");
+        let untracked = change.is_untracked() && !staged;
+        let what: &[&str] = if untracked {
+            &["--no-index"]
+        } else if staged {
+            &["--cached"]
+        } else {
+            &[]
+        };
+        self.file_diff(&[&[context.as_str()], what].concat(), change, None, max_bytes)
+    }
+
+    /// A new file is all added lines: it is read directly, without running git. `None` if it cannot be.
+    pub(crate) fn new_file_diff(&self, path: &str, max_bytes: usize) -> Option<FileDiff> {
+        let file = self.path.join(path);
+        if regular_file_size(&file).is_some_and(|size| size > max_bytes as u64) {
+            return Some(FileDiff { new_path: Some(path.to_owned()), is_too_large: true, ..Default::default() });
+        }
+        untracked_diff(&file, path)
+    }
+
+    /// The arguments that make a diff the same whatever the user's configuration says.
+    fn diff_arguments<'a>(&self, what: &[&'a str], change: &'a FileChange) -> Vec<&'a str> {
         let mut arguments = vec![
             "diff",
             "--no-ext-diff",
             "--no-textconv",
             "--no-color",
-            &context,
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--find-renames",
             // Not the submodule's own diff, which would run without these options.
             "--submodule=short",
         ];
-        let untracked = change.is_untracked() && !staged;
-        if untracked {
-            // A new file is all added lines: it is read directly, without running git.
-            let file = self.path.join(&change.path);
-            if regular_file_size(&file).is_some_and(|size| size > max_bytes as u64) {
-                let new_path = Some(change.path.clone());
-                return Ok(Some(FileDiff { new_path, is_too_large: true, ..Default::default() }));
-            }
-            if let Some(diff) = untracked_diff(&file, &change.path) {
-                return Ok(Some(diff));
-            }
-            arguments.extend(["--no-index", "--", "/dev/null", &change.path]);
-        } else {
-            if staged {
-                arguments.push("--cached");
-            }
-            if !policy::has_submodules(self) {
-                arguments.push("--ignore-submodules=dirty");
-            }
-            arguments.push("--");
-            arguments.extend(change.original_path.as_deref());
-            arguments.push(&change.path);
+        arguments.extend(what);
+        if what.contains(&"--no-index") {
+            arguments.extend(["--", "/dev/null", &change.path]);
+            return arguments;
         }
-        let output = self.git_with(
-            &arguments,
+        if !policy::has_submodules(self) {
+            arguments.push("--ignore-submodules=dirty");
+        }
+        arguments.push("--");
+        arguments.extend(change.original_path.as_deref());
+        arguments.push(&change.path);
+        arguments
+    }
+
+    /// The output of `git diff <what>` for one file, cut at `max_bytes`.
+    pub(crate) fn raw_diff(
+        &self, what: &[&str], change: &FileChange, index: Option<&Path>, max_bytes: usize,
+    ) -> Result<GitOutput> {
+        let is_outside = what.contains(&"--no-index");
+        self.git_with(
+            &self.diff_arguments(what, change),
             RunOptions {
-                globals: if untracked { &[] } else { LITERAL_PATHS },
+                globals: if is_outside { &[] } else { LITERAL_PATHS },
                 // `--no-index` exits with 1 when there are differences.
-                allow_failure: untracked,
+                allow_failure: is_outside,
                 offline: true,
                 timeout: Some(READ_TIMEOUT),
                 max_output_bytes: Some(max_bytes),
+                index,
                 ..Default::default()
             },
-        )?;
+        )
+    }
+
+    pub(crate) fn file_diff(
+        &self, what: &[&str], change: &FileChange, index: Option<&Path>, max_bytes: usize,
+    ) -> Result<Option<FileDiff>> {
+        let output = self.raw_diff(what, change, index, max_bytes)?;
         if output.truncated {
             return Ok(Some(FileDiff {
                 old_path: Some(change.original_path.as_ref().unwrap_or(&change.path).clone()),
@@ -578,7 +608,7 @@ impl Repository {
 
     /// `path` is a folder now, or something that is not a folder is where one of its folders was: restoring the file would
     /// delete it.
-    fn is_place_taken(&self, path: &str) -> bool {
+    pub(crate) fn is_place_taken(&self, path: &str) -> bool {
         let file = self.path.join(path);
         let mut parents = file.ancestors().skip(1).take_while(|folder| *folder != self.path);
         is_folder(&file) || parents.any(|folder| fs::symlink_metadata(folder).is_ok_and(|data| !data.is_dir()))
@@ -618,7 +648,7 @@ impl Repository {
         self.reference_exists("HEAD")
     }
 
-    fn reference_exists(&self, reference: &str) -> Result<bool> {
+    pub(crate) fn reference_exists(&self, reference: &str) -> Result<bool> {
         Ok(self.try_read(&["rev-parse", "-q", "--verify", "--end-of-options", reference])?.success())
     }
 

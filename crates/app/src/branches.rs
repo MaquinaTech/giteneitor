@@ -1,4 +1,4 @@
-//! The panel that switches to a branch, creates one or merges one.
+//! The panel that switches to a branch, creates one, merges one or opens one in a new worktree.
 
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::repo::RepoModel;
 use crate::tasks::spawn;
 use crate::ui::{AgeUnit, BranchPurpose, Branches, NameProblem};
+use crate::worktrees::NewBranch;
 
 /// What Return would do.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,7 +54,11 @@ impl Found {
         }
         // A remote branch is only listed when there is no local one with its name.
         let is_local = |name: &str| branches.iter().any(|branch| !branch.is_remote() && branch.name == name);
-        let (remote, local): (Vec<_>, Vec<_>) = branches.iter().partition(|branch| branch.is_remote());
+        let (remote, mut local): (Vec<_>, Vec<_>) = branches.iter().partition(|branch| branch.is_remote());
+        if purpose == BranchPurpose::Worktree {
+            // A branch cannot be in two folders at once.
+            local.retain(|branch| !branch.is_current);
+        }
         let remote = remote.into_iter().filter(|branch| !is_local(branch.local_name())).collect();
         let name = query.trim().replace(' ', "-");
         let exists = branches.iter().any(|branch| branch.name == name || branch.local_name() == name);
@@ -234,7 +239,9 @@ impl App {
                 let Some(branch) = found.branches().find(|branch| branch.reference == reference).cloned() else {
                     return;
                 };
-                if panel.purpose == BranchPurpose::Merge {
+                if panel.purpose == BranchPurpose::Worktree {
+                    spawn(self.clone().create_worktree(repo, NewBranch::Existing(branch)));
+                } else if panel.purpose == BranchPurpose::Merge {
                     self.update_settings(|settings| settings.fetch_before_merge = fetch_first);
                     spawn(async move { repo.merge(branch.name, fetch_first).await });
                 } else if repo.head().branch.as_ref() != Some(&branch.name) {
@@ -243,7 +250,9 @@ impl App {
             }
             Choice::Create | Choice::CreateFromBase => {
                 let start = found.base.filter(|_| choice == Choice::CreateFromBase);
-                if let Some(name) = found.new {
+                if let (Some(name), BranchPurpose::Worktree) = (&found.new, panel.purpose) {
+                    spawn(self.clone().create_worktree(repo, NewBranch::New(name.clone(), start)));
+                } else if let Some(name) = found.new {
                     spawn(async move { repo.create_branch(name, start).await });
                 }
             }

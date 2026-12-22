@@ -1,11 +1,18 @@
 import { ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, BranchIcon, Focus, FocusArea, Repo, Sidebar, SidebarAction, SidebarRow, SidebarRowKind } from "state.slint";
-import { CountBadge, Icon, IconButton, KeyboardArea, Label, SearchField, Spinner, Styles, SyncBadge } from "widgets.slint";
+import { Action, Actions, AgentState, BranchIcon, Focus, FocusArea, Repo, Sidebar, SidebarAction, SidebarRow, SidebarRowKind } from "state.slint";
+import { Strings } from "strings.slint";
+import { CountBadge, Icon, IconButton, KeyboardArea, Label, LinkButton, SearchField, Spinner, Styles, SyncBadge } from "widgets.slint";
 
 component RepositoryRow inherits Rectangle {
     in property <SidebarRow> entry;
+    // The row above is another worktree of the same repository.
+    in property <bool> continues;
     callback clicked;
+    property <string> agent: entry.agent-state == AgentState.none ? ""
+        : Strings.agent(entry.agent, entry.agent-state, entry.agent-detail);
+    property <color> agent-tint: entry.agent-state == AgentState.waiting ? Theme.modified
+        : entry.agent-state == AgentState.finished ? Theme.added : Theme.accent;
 
     property <string> branch: entry.icon == BranchIcon.detached || (entry.icon == BranchIcon.operation && entry.detail == "") ? @tr("Detached HEAD") : entry.detail;
     accessible-role: list-item;
@@ -15,7 +22,8 @@ component RepositoryRow inherits Rectangle {
         + (entry.behind > 0 ? ", " + @tr("{n} commit to pull" | "{n} commits to pull" % entry.behind) : "")
         + (entry.ahead > 0 ? ", " + @tr("{n} commit to push" | "{n} commits to push" % entry.ahead) : "")
         + (entry.upstream-gone ? ", " + @tr("remote branch deleted") : "")
-        + (entry.changes > 0 ? ", " + @tr("{n} changed file" | "{n} changed files" % entry.changes) : "");
+        + (entry.changes > 0 ? ", " + @tr("{n} changed file" | "{n} changed files" % entry.changes) : "")
+        + (entry.worktree ? ", " + @tr("worktree") : "") + (agent == "" ? "" : ", " + agent);
     accessible-action-default => { root.clicked(); }
 
     ContextMenuArea {
@@ -53,6 +61,14 @@ component RepositoryRow inherits Rectangle {
             }
             MenuSeparator { }
             MenuItem {
+                title: @tr("New Worktree…");
+                activated => { Sidebar.run(root.entry.id, SidebarAction.new-worktree); }
+            }
+            if root.entry.worktree: MenuItem {
+                title: @tr("Delete Worktree…");
+                activated => { Sidebar.run(root.entry.id, SidebarAction.remove-worktree); }
+            }
+            MenuItem {
                 title: @tr("Hide Repository");
                 activated => { Sidebar.run(root.entry.id, SidebarAction.hide); }
             }
@@ -66,8 +82,25 @@ component RepositoryRow inherits Rectangle {
             height: parent.height - 2px;
             border-radius: 8px;
             background: root.entry.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+            // The line that joins a worktree with its repository.
+            if root.entry.worktree && !root.entry.turn: Rectangle {
+                x: 12px;
+                y: root.continues ? -25px : -4px;
+                width: 9px;
+                height: root.continues ? 46px : 25px;
+                clip: true;
+                Rectangle {
+                    x: 0px;
+                    y: -10px;
+                    width: 20px;
+                    height: parent.height + 9px;
+                    border-width: 1px;
+                    border-radius: 5px;
+                    border-color: Theme.tertiary.with-alpha(0.6);
+                }
+            }
             HorizontalLayout {
-                padding-left: 8px;
+                padding-left: root.entry.worktree && !root.entry.turn ? 27px : 8px;
                 padding-right: 8px;
                 spacing: 6px;
                 VerticalLayout {
@@ -84,7 +117,19 @@ component RepositoryRow inherits Rectangle {
                             horizontal-stretch: 1;
                         }
                     }
-                    if root.entry.icon != BranchIcon.none: HorizontalLayout {
+                    if root.entry.turn: HorizontalLayout {
+                        spacing: 4px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                source: root.entry.agent-state == AgentState.waiting ? Icons.warning : Icons.check;
+                                size: 10px;
+                                tint: root.agent-tint;
+                            }
+                        }
+                        Label { text: root.agent; color: root.agent-tint; font-size: Theme.small; horizontal-stretch: 1; }
+                    }
+                    if !root.entry.turn && root.entry.icon != BranchIcon.none: HorizontalLayout {
                         spacing: 4px;
                         VerticalLayout {
                             alignment: center;
@@ -109,6 +154,10 @@ component RepositoryRow inherits Rectangle {
                     if root.entry.busy: Spinner { size: 12px; }
                     if !root.entry.busy: HorizontalLayout {
                         spacing: 6px;
+                        if root.agent != "" && !root.entry.turn: VerticalLayout {
+                            alignment: center;
+                            Icon { source: Icons.sparkles; size: 12px; tint: root.agent-tint; }
+                        }
                         SyncBadge {
                             ahead: root.entry.ahead;
                             behind: root.entry.behind;
@@ -205,6 +254,7 @@ export component SidebarView inherits Rectangle {
                     height: row.kind == SidebarRowKind.repository ? 44px : 30px;
                     if row.kind == SidebarRowKind.repository: RepositoryRow {
                         entry: row;
+                        continues: index > 0 && Sidebar.rows[index - 1].worktree && !Sidebar.rows[index - 1].turn;
                         clicked => {
                             scope.focus();
                             Sidebar.select(row.id);
@@ -217,17 +267,37 @@ export component SidebarView inherits Rectangle {
                         height: parent.height;
                         vertical-alignment: bottom;
                         accessible-role: text;
-                        text: row.kind == SidebarRowKind.favorites ? @tr("Favorites")
+                        text: row.kind == SidebarRowKind.your-turn ? @tr("Your Turn")
+                            : row.kind == SidebarRowKind.favorites ? @tr("Favorites")
                             : row.kind == SidebarRowKind.other ? @tr("Other")
                             : row.kind == SidebarRowKind.results ? @tr("Results")
                             : row.kind == SidebarRowKind.no-results
                                 ? @tr("No repository or branch matches “{}”", Sidebar.filter) : "";
-                        color: Theme.tertiary;
+                        color: row.kind == SidebarRowKind.your-turn ? Theme.modified : Theme.tertiary;
                         font-size: Theme.small;
                         font-weight: 700;
                     }
                 }
             }
+        }
+        if Sidebar.new-version != "": Rectangle { height: 1px; background: Theme.border; }
+        if Sidebar.new-version != "": HorizontalLayout {
+            height: 32px;
+            padding-left: 14px;
+            padding-right: 14px;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.arrow-down; size: 12px; tint: Theme.accent; }
+            }
+            VerticalLayout {
+                alignment: center;
+                LinkButton {
+                    text: @tr("Version {} is available", Sidebar.new-version);
+                    clicked => { Actions.run(Action.open-release); }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
         Rectangle { height: 1px; background: Theme.border; }
         HorizontalLayout {

@@ -1,6 +1,7 @@
 import { Button, CheckBox, ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
 import { AgeUnit, BranchPurpose, BranchRow, BranchRowKind, Branches, NameProblem, Repo } from "state.slint";
+import { Strings } from "strings.slint";
 import { Icon, Label, SearchField, Spinner, SyncBadge } from "widgets.slint";
 import { Backdrop, Card } from "overlays.slint";
 
@@ -50,13 +51,7 @@ component BranchView inherits HorizontalLayout {
         vertical-alignment: center;
         color: Theme.tertiary;
         font-size: Theme.small;
-        text: root.entry.age-unit == AgeUnit.now ? @tr("now")
-            : root.entry.age-unit == AgeUnit.minutes ? @tr("{} min ago", root.entry.age)
-            : root.entry.age-unit == AgeUnit.hours ? @tr("{} h ago", root.entry.age)
-            : root.entry.age-unit == AgeUnit.days ? @tr("{} d ago", root.entry.age)
-            : root.entry.age-unit == AgeUnit.weeks ? @tr("{} wk ago", root.entry.age)
-            : root.entry.age-unit == AgeUnit.months ? @tr("{n} mo ago" | "{n} mos ago" % root.entry.age)
-            : @tr("{n} yr ago" | "{n} yrs ago" % root.entry.age);
+        text: Strings.ago(root.entry.age-unit, root.entry.age);
     }
 }
 
@@ -157,7 +152,8 @@ component SwitchPanel inherits Backdrop {
     escaped => { Branches.close(); }
     clicked => { Branches.close(); }
     accessible-role: groupbox;
-    accessible-label: @tr("Switch Branch");
+    property <bool> to-worktree: Branches.purpose == BranchPurpose.worktree;
+    accessible-label: to-worktree ? @tr("New Worktree") : @tr("Switch Branch");
     // Its shadow, without the cost of a blurred one.
     Rectangle {
         x: card.x - 1px;
@@ -174,11 +170,24 @@ component SwitchPanel inherits Backdrop {
         height: min(440px, root.height - 60px);
         VerticalLayout {
             padding-bottom: 6px;
+            if root.to-worktree: VerticalLayout {
+                padding: 14px;
+                padding-top: 12px;
+                padding-bottom: 0px;
+                spacing: 3px;
+                Label { text: @tr("New Worktree"); font-size: 14px; font-weight: 700; }
+                Text {
+                    text: @tr("Another folder of this repository, next to it, with its own branch: an agent can work there without touching yours.");
+                    color: Theme.secondary;
+                    font-size: Theme.small;
+                    wrap: word-wrap;
+                }
+            }
             HorizontalLayout {
                 padding: 10px;
                 padding-bottom: 2px;
                 search := BranchSearch {
-                    placeholder: @tr("Search or create a branch");
+                    placeholder: root.to-worktree ? @tr("Branch for the worktree") : @tr("Search or create a branch");
                     move(step) => { list.move(step); }
                     init => { self.focus(); }
                 }
@@ -273,6 +282,6 @@ component MergePanel inherits Backdrop {
 }
 
 export component BranchesOverlay inherits Rectangle {
-    if Branches.purpose == BranchPurpose.switch: SwitchPanel { }
+    if Branches.purpose == BranchPurpose.switch || Branches.purpose == BranchPurpose.worktree: SwitchPanel { }
     if Branches.purpose == BranchPurpose.merge: MergePanel { }
 }

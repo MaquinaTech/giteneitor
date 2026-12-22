@@ -212,6 +212,11 @@ fn repo_actions(repo: &RepoModel) -> Vec<(Action, PaletteIcon)> {
         (true, Action::ShowInFiles, PaletteIcon::Repository),
         (true, Action::OpenWeb, PaletteIcon::Open),
         (repo.pull_request_url().is_some(), Action::CreatePullRequest, PaletteIcon::PullRequest),
+        (repo.pull_request.borrow().is_some(), Action::OpenPullRequest, PaletteIcon::PullRequest),
+        (repo.can_review(), Action::ReviewBranch, PaletteIcon::Review),
+        (is_free && repo.can_merge(), Action::NewWorktree, PaletteIcon::Worktree),
+        (is_free && repo.is_worktree(), Action::RemoveWorktree, PaletteIcon::Worktree),
+        (!repo.needs_permission(), Action::RestorePoints, PaletteIcon::Restore),
     ]
     .into_iter()
     .filter_map(|(is_possible, action, icon)| is_possible.then_some((action, icon)))

@@ -1,9 +1,12 @@
-import { Button, ListView } from "std-widgets.slint";
+import { Button, ListView, ScrollView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Changes, Detail, Diff, DiffRow, DiffRowKind, FileAction, Repo } from "state.slint";
+import {
+    Action, Actions, Changes, CommentRow, CommentState, Comments, Detail, Diff, DiffRow, DiffRowKind, FileAction, HunkAction, HunkActions,
+    Repo, Review, ReviewState,
+} from "state.slint";
 import { ClipboardState, Focus, FocusArea } from "state.slint";
 import { ConflictEditor } from "conflict.slint";
-import { Hint, Icon, IconButton, Label, Pill, SearchField, Spinner, StatusBadge } from "widgets.slint";
+import { ChoiceButton, Hint, Icon, IconButton, Label, LinkButton, Pill, SearchField, Spinner, StatusBadge, TextArea } from "widgets.slint";
 
 // "+12 −3" and five blocks showing the proportion, as in a pull request.
 component DiffStat inherits HorizontalLayout {
@@ -18,7 +21,7 @@ component DiffStat inherits HorizontalLayout {
         + @tr("{n} line removed" | "{n} lines removed" % deletions);
     Label { text: "+" + root.additions; color: Theme.added; font-weight: 600; horizontal-stretch: 0; }
     Label { text: "−" + root.deletions; color: Theme.removed; font-weight: 600; horizontal-stretch: 0; }
-    VerticalLayout {
+    if !Diff.narrow: VerticalLayout {
         alignment: center;
         HorizontalLayout {
             spacing: 2px;
@@ -49,7 +52,7 @@ component DiffHeader inherits HorizontalLayout {
         Label { text: Diff.folder; color: Theme.secondary; }
         Label { text: Diff.name; font-weight: 600; }
         Rectangle { width: 9px; }
-        VerticalLayout {
+        if !Review.open: VerticalLayout {
             alignment: center;
             Pill {
                 icon: Diff.staged ? Icons.check-circle : Icons.circle-dashed;
@@ -69,6 +72,65 @@ component DiffHeader inherits HorizontalLayout {
         }
     }
     if Diff.additions + Diff.deletions > 0: DiffStat { horizontal-stretch: 0; additions: Diff.additions; deletions: Diff.deletions; }
+    if Diff.detail == Detail.lines: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Icons.comment;
+            label: @tr("Comment on the Selected Lines");
+            tint: Theme.secondary;
+            clicked => { Comments.start(); }
+        }
+    }
+    if Review.open && Diff.narrow: VerticalLayout {
+        alignment: center;
+        IconButton {
+            icon: Review.file == ReviewState.yes ? Icons.check-circle : Icons.circle;
+            label: Review.file == ReviewState.yes ? @tr("Reviewed ✓") : @tr("Mark as Reviewed");
+            tint: Review.file == ReviewState.yes ? Theme.added : Theme.accent;
+            clicked => { Review.toggle(-1); }
+        }
+    }
+    if Review.open && !Diff.narrow: VerticalLayout {
+        alignment: center;
+        Button {
+            text: Review.file == ReviewState.yes ? @tr("Reviewed ✓") : @tr("Mark as Reviewed");
+            primary: Review.file != ReviewState.yes;
+            clicked => { Review.toggle(-1); }
+        }
+    }
+}
+
+// The open file has changed since it was reviewed: what is new, or everything.
+component SinceReviewBar inherits HorizontalLayout {
+    height: 34px;
+    padding-left: 12px;
+    padding-right: 12px;
+    spacing: 6px;
+    VerticalLayout { alignment: center; Icon { source: Icons.circle-half; size: 13px; tint: Theme.modified; } }
+    Label {
+        horizontal-stretch: 1;
+        text: @tr("Changed since you reviewed it");
+        color: Theme.modified;
+        font-size: Theme.small;
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: 4px;
+            ChoiceButton {
+                text: @tr("Only What Is New");
+                label: self.text;
+                chosen: Review.since-review;
+                clicked => { Review.show-since-review(true); }
+            }
+            ChoiceButton {
+                text: @tr("Everything");
+                label: self.text;
+                chosen: !Review.since-review;
+                clicked => { Review.show-since-review(false); }
+            }
+        }
+    }
 }
 
 component CodeText inherits Text {
@@ -159,6 +221,7 @@ component DiffLine inherits Rectangle {
             text: root.added ? "+" : "−";
             color: root.added ? Theme.added : Theme.removed;
         }
+        if root.entry.commented: Rectangle { x: 0px; width: 3px; background: Theme.accent; }
         Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
     }
 }
@@ -205,6 +268,10 @@ component DiffLines inherits FocusScope {
             Diff.select-all();
             return accept;
         }
+        if (event.text == "c" && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta) {
+            Comments.start();
+            return accept;
+        }
         if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
             list.scroll-by(event.text == Key.DownArrow ? root.row-height : -root.row-height);
             return accept;
@@ -232,6 +299,8 @@ component DiffLines inherits FocusScope {
         Menu {
             MenuItem { title: @tr("Copy"); activated => { root.copy(); } }
             MenuItem { title: @tr("Select All"); activated => { Diff.select-all(); } }
+            MenuSeparator { }
+            MenuItem { title: @tr("Comment on the Selected Lines"); activated => { Comments.start(); } }
         }
 
         list := ListView {
@@ -255,13 +324,26 @@ component DiffLines inherits FocusScope {
             mouse-cursor: self.mouse-x > root.gutter ? text : default;
             pure function line() -> int { ((self.mouse-y - list.content-y - root.inset) / root.row-height).floor() }
             pure function column() -> float { (self.mouse-x - root.gutter - root.inset - 10px - Diff.scroll-x) / root.character }
+            // The numbers of the lines: whole lines are chosen there, to comment on them.
+            property <bool> on-numbers;
             pointer-event(event) => {
                 if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
                     root.focus();
-                    Diff.press(self.line(), self.column(), event.modifiers.shift);
+                    self.on-numbers = self.mouse-x < root.gutter;
+                    if (self.on-numbers) {
+                        Diff.select-line(self.line(), event.modifiers.shift);
+                    } else {
+                        Diff.press(self.line(), self.column(), event.modifiers.shift);
+                    }
+                }
+                if (event.kind == PointerEventKind.up && self.on-numbers) {
+                    self.on-numbers = false;
+                    Comments.start();
                 }
             }
-            moved => { Diff.drag(self.line(), self.column()); }
+            moved => {
+                if (self.on-numbers) { Diff.select-line(self.line(), true); } else { Diff.drag(self.line(), self.column()); }
+            }
             double-clicked => { Diff.select-word(self.line(), self.column()); }
             scroll-event(event) => {
                 if (event.modifiers.shift && event.delta-x == 0px) {
@@ -273,6 +355,45 @@ component DiffLines inherits FocusScope {
                     return accept;
                 }
                 reject
+            }
+        }
+        if area.has-hover && !area.pressed && area.mouse-x < root.gutter && area.line() < Diff.row-count: Rectangle {
+            x: 2px;
+            y: area.line() * root.row-height + list.content-y + root.inset;
+            width: root.row-height;
+            height: root.row-height;
+            Icon { source: Icons.plus-circle; size: min(root.row-height, 15px); tint: Theme.accent; }
+        }
+        // What can be done with each block, on its first line.
+        Rectangle {
+            clip: true;
+            for line[number] in Diff.hunks: Rectangle {
+                x: parent.width - 14px - self.width - 6px;
+                y: line * root.row-height + list.content-y + root.inset;
+                width: actions.preferred-width;
+                height: root.row-height;
+                visible: Diff.hunk-actions != HunkActions.none && self.y > -self.height && self.y < parent.height;
+                background: Theme.hunk-line;
+                actions := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 4px;
+                    spacing: 12px;
+                    if Diff.hunk-actions == HunkActions.staged: LinkButton {
+                        text: @tr("Unstage Block");
+                        enabled: !Repo.busy;
+                        clicked => { Diff.run-hunk(number, HunkAction.unstage); }
+                    }
+                    if Diff.hunk-actions == HunkActions.unstaged: LinkButton {
+                        text: @tr("Stage Block");
+                        enabled: !Repo.busy;
+                        clicked => { Diff.run-hunk(number, HunkAction.stage); }
+                    }
+                    if Diff.hunk-actions == HunkActions.unstaged: LinkButton {
+                        text: @tr("Discard Block…");
+                        enabled: !Repo.busy;
+                        clicked => { Diff.run-hunk(number, HunkAction.discard); }
+                    }
+                }
             }
         }
         // Dragging past the edges goes on scrolling.
@@ -381,6 +502,149 @@ component FindBar inherits Rectangle {
     }
 }
 
+component CommentBox inherits VerticalLayout {
+    padding: 10px;
+    padding-left: 12px;
+    padding-right: 12px;
+    spacing: 8px;
+    Label { text: Comments.place; font-size: Theme.small; color: Theme.secondary; font-family: Theme.code-font; }
+    field := TextArea {
+        height: 66px;
+        placeholder: @tr("What should the agent change here?");
+        text <=> Comments.text;
+        init => { self.focus(); }
+        property <int> requests: Comments.requests;
+        changed requests => { self.focus(); }
+        key-pressed(event) => {
+            if (event.text == Key.Return && event.modifiers.control) {
+                Comments.save();
+                return accept;
+            }
+            if (event.text == Key.Escape) {
+                Comments.cancel();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle { horizontal-stretch: 1; }
+        Button { text: @tr("Cancel"); clicked => { Comments.cancel(); } }
+        Button {
+            text: @tr("Save Comment");
+            primary: self.enabled;
+            enabled: Comments.text != "";
+            clicked => { Comments.save(); }
+        }
+    }
+}
+
+component CommentView inherits Rectangle {
+    in property <CommentRow> entry;
+    property <color> tint: entry.state == CommentState.resolved ? Theme.added
+        : entry.state == CommentState.draft ? Theme.secondary : Theme.accent;
+    accessible-role: list-item;
+    accessible-label: entry.place + ", " + state.text + ", " + entry.text + (entry.answer == "" ? "" : ", " + entry.answer);
+    accessible-action-default => { Comments.show(root.entry.id); }
+    background: area.has-hover ? Theme.hover : transparent;
+    area := TouchArea { clicked => { Comments.show(root.entry.id); } }
+    HorizontalLayout {
+        padding: 7px;
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Label { text: root.entry.place; color: Theme.secondary; font-size: Theme.small; font-family: Theme.code-font; }
+                state := Label {
+                    horizontal-stretch: 1;
+                    text: root.entry.state == CommentState.resolved ? @tr("Resolved")
+                        : root.entry.state == CommentState.delivered ? @tr("The agent has it")
+                        : root.entry.state == CommentState.sent ? @tr("Sent") : @tr("Not sent");
+                    color: root.tint;
+                    font-size: Theme.small;
+                    font-weight: 600;
+                }
+            }
+            Text { text: root.entry.text; wrap: word-wrap; color: Theme.text; font-size: Theme.font-size; }
+            if root.entry.answer != "": HorizontalLayout {
+                spacing: 6px;
+                VerticalLayout { alignment: start; padding-top: 2px; Icon { source: Icons.sparkles; size: 11px; tint: root.tint; } }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.entry.answer;
+                    wrap: word-wrap;
+                    color: Theme.secondary;
+                    font-size: Theme.font-size;
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: start;
+            HorizontalLayout {
+                IconButton {
+                    icon: Icons.edit;
+                    icon-size: 13px;
+                    tint: Theme.secondary;
+                    label: @tr("Edit Comment");
+                    clicked => { Comments.edit(root.entry.id); }
+                }
+                IconButton {
+                    icon: Icons.close;
+                    icon-size: 11px;
+                    tint: Theme.secondary;
+                    label: @tr("Delete Comment");
+                    clicked => { Comments.delete(root.entry.id); }
+                }
+            }
+        }
+    }
+}
+
+// What the user has to say to the agent, under the code.
+component CommentsPanel inherits VerticalLayout {
+    // Not relative to the pane: its own height depends on this one.
+    property <length> available: Comments.composing ? 90px : 180px;
+    Rectangle { height: 1px; background: Theme.border; }
+    if Comments.composing: CommentBox { vertical-stretch: 0; }
+    if Comments.composing && Comments.count > 0: Rectangle { height: 1px; background: Theme.border; }
+    if Comments.count > 0: HorizontalLayout {
+        height: 34px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+        VerticalLayout { alignment: center; Icon { source: Icons.comment; size: 13px; } }
+        Label {
+            horizontal-stretch: 1;
+            text: @tr("{n} comment" | "{n} comments" % Comments.count);
+            font-size: 12px;
+            font-weight: 600;
+        }
+        LinkButton { text: @tr("Delete All…"); clicked => { Comments.clear(); } }
+        LinkButton { text: Diff.narrow ? @tr("Copy") : @tr("Copy as a Prompt"); clicked => { Comments.copy(); } }
+        LinkButton { text: Diff.narrow ? @tr("Send") : @tr("Send to the Agent"); enabled: Comments.drafts > 0; clicked => { Comments.send(); } }
+    }
+    if Comments.count > 0: Rectangle {
+        height: min(root.available, list.preferred-height + 6px);
+        clip: true;
+        scroll := ScrollView {
+            content-width: self.visible-width;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: scroll.visible-width;
+                height: self.preferred-height;
+                for row in Comments.rows: CommentView { entry: row; }
+            }
+        }
+    }
+}
+
 component OpenButton inherits Button {
     text: @tr("Open in {}", Repo.editor);
     clicked => { Changes.run(FileAction.open-editor); }
@@ -395,16 +659,19 @@ export component DetailPane inherits Rectangle {
     VerticalLayout {
         if root.has-header: DiffHeader { }
         if root.has-header: Rectangle { height: 1px; background: Theme.border; }
+        if Review.open && Review.file == ReviewState.changed && root.has-header: SinceReviewBar { }
+        if Review.open && Review.file == ReviewState.changed && root.has-header: Rectangle { height: 1px; background: Theme.border; }
         if Diff.finding && Diff.detail == Detail.lines: FindBar { }
         if Diff.finding && Diff.detail == Detail.lines: Rectangle { height: 1px; background: Theme.border; }
         Rectangle {
             vertical-stretch: 1;
-            if Diff.detail == Detail.lines: DiffLines { }
+            if Diff.detail == Detail.lines: DiffLines { min-width: 0px; }
             if Diff.detail == Detail.loading: Spinner { size: 18px; }
             if Diff.detail == Detail.nothing: Hint {
                 icon: Icons.file;
                 title: @tr("Select a File");
-                message: @tr("Space stages or unstages the file. So does a double-click.");
+                message: Review.open ? @tr("Space marks the file as reviewed. So does a double-click.")
+                    : @tr("Space stages or unstages the file. So does a double-click.");
             }
             if Diff.detail == Detail.several-files: Hint {
                 icon: Icons.files;
@@ -484,5 +751,6 @@ export component DetailPane inherits Rectangle {
                 message: @tr("It may be an empty file or a permissions change.");
             }
         }
+        if Comments.composing || Comments.count > 0: CommentsPanel { vertical-stretch: 0; }
     }
 }

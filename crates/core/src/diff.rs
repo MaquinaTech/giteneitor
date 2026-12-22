@@ -26,6 +26,13 @@ pub struct DiffHunk {
     pub lines: Vec<DiffLine>,
 }
 
+impl DiffHunk {
+    /// A block without its lines, from its `@@` line.
+    pub fn from_header(header: &str) -> Option<Self> {
+        parse_hunk_header(header)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FileDiff {
     pub old_path: Option<String>,

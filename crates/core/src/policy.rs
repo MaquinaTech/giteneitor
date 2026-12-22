@@ -4,7 +4,7 @@
 //! folder that did not come from `git clone` (a downloaded archive, a shared folder) can name programs that git runs
 //! in the meantime, so nothing of it is run without the user's permission.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
@@ -23,7 +23,8 @@ const MAX_SUBMODULE_DEPTH: usize = 5;
 struct Policy {
     /// git's builtin file-system monitor.
     fsmonitor: bool,
-    /// The filters that the repository itself defines, as `filter.name.clean = command`.
+    /// The filters that the repository itself defines, as `filter.name.clean = command`, and its hooks that would run
+    /// when the app uses an index or a reference of its own.
     programs: Vec<String>,
     /// It has registered submodules.
     submodules: bool,
@@ -157,6 +158,7 @@ fn parse(output: &str) -> (Policy, bool) {
     let mut policy = Policy::default();
     let mut has_worktree = false;
     let mut filters: HashMap<&str, &str> = HashMap::new();
+    let (mut hooks, mut own_hooks) = (HashSet::new(), Vec::new());
     let mut fields = output.split('\0');
     while let (Some(scope), Some(record)) = (fields.next(), fields.next()) {
         // Without a value it is a boolean set to true.
@@ -179,6 +181,11 @@ fn parse(output: &str) -> (Policy, bool) {
                     policy.programs.push(format!("{key} = {value}"));
                 }
             }
+            // Since git 2.54. Those in the folder of hooks are avoided with an option.
+            ("hook", "event") if matches!(value, "post-index-change" | "reference-transaction") => {
+                hooks.extend(key.strip_suffix(".event"));
+            }
+            ("hook", "command") if is_own => own_hooks.push((key, value)),
             // Git LFS, which the user may have for every repository, runs them in its own filter.
             ("lfs", "clean" | "smudge") if is_own && key.to_ascii_lowercase().starts_with("lfs.extension.") => {
                 policy.programs.push(format!("{key} = {value}"));
@@ -186,6 +193,10 @@ fn parse(output: &str) -> (Policy, bool) {
             _ => {}
         }
     }
+    let runs = |key: &str| key.strip_suffix(".command").is_some_and(|hook| hooks.contains(hook));
+    policy
+        .programs
+        .extend(own_hooks.iter().filter(|(key, _)| runs(key)).map(|(key, value)| format!("{key} = {value}")));
     (policy, has_worktree)
 }
 

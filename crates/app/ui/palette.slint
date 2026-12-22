@@ -40,6 +40,9 @@ component Row inherits Rectangle {
                         : root.entry.icon == PaletteIcon.pull-request ? Icons.pull-request
                         : root.entry.icon == PaletteIcon.group ? Icons.files
                         : root.entry.icon == PaletteIcon.refresh ? Icons.refresh
+                        : root.entry.icon == PaletteIcon.review ? Icons.check-circle
+                        : root.entry.icon == PaletteIcon.worktree ? Icons.folder-add
+                        : root.entry.icon == PaletteIcon.restore ? Icons.clock
                         : root.entry.icon == PaletteIcon.settings ? Icons.settings : Icons.folder;
                 }
             }

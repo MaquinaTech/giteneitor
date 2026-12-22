@@ -1,7 +1,7 @@
 [package]
 name = "giteneitor"
 description = "A featherweight Git client built for the age of coding agents"
-version = "2.0.1"
+version = "2.1.0"
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -10,7 +10,8 @@ repository.workspace = true
 [dependencies]
 giteneitor-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# The order of what the user wrote in the settings of their agents is kept.
+serde_json = { version = "1", features = ["preserve_order"] }
 # "unstable" only means that a minor version may change it: hence the exact minor version.
 # Only one renderer, the one that draws without the graphics card: the others would double the memory.
 slint = { version = "~1.19", default-features = false, features = [

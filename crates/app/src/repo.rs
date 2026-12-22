@@ -10,15 +10,18 @@ use std::time::{Duration, Instant, SystemTime};
 
 use giteneitor_core::{
     Branch, CancelToken, ChangeKind, ConflictSide, ErrorKind, FileChange, GitError, GitRunner, HeadState,
-    HostingService, MAX_DIFF_BYTES, MergeResult, Operation, RepoStatus, Repository, UntrackedFiles,
-    has_conflict_markers,
+    HostingService, MAX_DIFF_BYTES, MergeResult, Operation, RepoStatus, Repository, Review, UntrackedFiles, Version,
+    has_conflict_markers, linked_worktrees,
 };
 
-use crate::app::{App, Question};
+use crate::agents::{Answer, Comment};
+use crate::app::{App, Question, ToastAction};
 use crate::conflict::Conflict;
 use crate::document::{Document, Selection, visible};
+use crate::github::{Published, PullRequest};
 use crate::tasks::{Queue, Signal, blocking, sleep, spawn};
 use crate::ui::{Activity, Strings, ToastStyle};
+use crate::worktrees::worktree_name;
 
 /// A row of the changes list: the same file can be both staged and unstaged.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -57,6 +60,10 @@ pub struct LoadedDiff {
     pub selection: Cell<Selection>,
     /// The user wants to see a very large diff.
     pub show_all: Cell<bool>,
+    /// It is of the whole branch and, then, only since the last review. And the version of the file that it shows.
+    pub is_review: bool,
+    pub since_review: bool,
+    pub seen: Option<Version>,
 }
 
 /// How long the changes of an own operation keep arriving after it ends.
@@ -67,8 +74,14 @@ const MAX_IMAGE_BYTES: u64 = 10_000_000;
 
 pub struct RepoModel {
     pub path: PathBuf,
+    /// The same without links, as the agents see it.
+    pub real_path: PathBuf,
     pub name: String,
     pub group: RefCell<Option<String>>,
+    /// The repository that this one is a worktree of.
+    pub main: RefCell<Option<PathBuf>>,
+    /// Its own worktrees, to notice the new ones.
+    worktrees: RefCell<Option<Vec<PathBuf>>>,
     app: Weak<App>,
     repository: RefCell<Repository>,
 
@@ -84,7 +97,7 @@ pub struct RepoModel {
     pub web: RefCell<Option<String>>,
     main_remote: RefCell<Option<String>>,
     /// The main remote's (`main`, `develop`…).
-    default_branch: RefCell<Option<String>>,
+    pub default_branch: RefCell<Option<String>>,
     pub branches: RefCell<Rc<Vec<Branch>>>,
     /// `branches` was read: a repository without commits has none.
     pub branches_loaded: Cell<bool>,
@@ -92,6 +105,31 @@ pub struct RepoModel {
     pub diff: RefCell<DiffState>,
     /// The conflicts that were opened, by path: what was chosen is kept while other files are looked at.
     conflicts: RefCell<HashMap<String, Rc<Conflict>>>,
+    /// The whole branch is on the screen, not only what is not committed.
+    pub reviewing: Cell<bool>,
+    pub review: RefCell<Option<Rc<Review>>>,
+    /// What it is compared with (`origin/main`).
+    pub review_base: RefCell<String>,
+    pub review_error: RefCell<Option<String>>,
+    pub review_selected: RefCell<Option<String>>,
+    /// Everything of a reviewed file that changed, not only what changed since.
+    pub review_whole: Cell<bool>,
+    /// Counts the reviews asked for, and whether one of them wants the diff read again.
+    /// A review is running, another one has to follow it, and one is in the queue of those that nobody waits for.
+    pub review_loads: Cell<bool>,
+    pub review_again: Cell<bool>,
+    pub review_waits: Cell<bool>,
+    pub review_reload: Cell<bool>,
+    pub marks: Rc<Queue>,
+    pub comments: RefCell<Vec<Comment>>,
+    pub answers: RefCell<HashMap<String, Answer>>,
+    /// The comment that is being written. Its text is only in the interface.
+    pub composing: RefCell<Option<Comment>>,
+    /// The comment whose lines will be shown when its diff is.
+    pub wanted_line: RefCell<Option<Comment>>,
+    pub pull_request: RefCell<Option<PullRequest>>,
+    /// What it was asked for, and when.
+    pub pull_request_asked: RefCell<Option<(Published, Instant)>>,
     pub message: RefCell<String>,
     /// The recent message shown while going through them with the arrows.
     history_index: Cell<Option<usize>>,
@@ -120,15 +158,22 @@ pub struct RepoModel {
     ignored_outdated: Cell<bool>,
     working_tree_event: Cell<bool>,
     remote_loaded: Cell<bool>,
+    /// It was asked for, and the answer came.
+    pub remote_known: Cell<bool>,
 }
 
 impl RepoModel {
-    pub fn new(app: &Rc<App>, path: PathBuf, group: Option<String>, runner: GitRunner) -> Rc<Self> {
+    pub fn new(
+        app: &Rc<App>, path: PathBuf, group: Option<String>, main: Option<PathBuf>, runner: GitRunner,
+    ) -> Rc<Self> {
         let repository = Repository::new(&path, runner);
         Rc::new(Self {
-            name: repository.name(),
+            name: worktree_name(&path, main.as_deref()).filter(|_| main.is_some()).unwrap_or_else(|| repository.name()),
+            real_path: fs::canonicalize(&path).unwrap_or_else(|_| path.clone()),
             path,
             group: RefCell::new(group),
+            main: RefCell::new(main),
+            worktrees: RefCell::default(),
             app: Rc::downgrade(app),
             repository: RefCell::new(repository),
             status: RefCell::default(),
@@ -144,6 +189,23 @@ impl RepoModel {
             selected: RefCell::default(),
             diff: RefCell::default(),
             conflicts: RefCell::default(),
+            reviewing: Cell::default(),
+            review: RefCell::default(),
+            review_base: RefCell::default(),
+            review_error: RefCell::default(),
+            review_selected: RefCell::default(),
+            review_whole: Cell::default(),
+            review_loads: Cell::default(),
+            review_again: Cell::default(),
+            review_waits: Cell::default(),
+            review_reload: Cell::default(),
+            marks: Rc::default(),
+            comments: RefCell::default(),
+            answers: RefCell::default(),
+            composing: RefCell::default(),
+            wanted_line: RefCell::default(),
+            pull_request: RefCell::default(),
+            pull_request_asked: RefCell::default(),
             message: RefCell::default(),
             history_index: Cell::default(),
             ignored: RefCell::default(),
@@ -164,23 +226,33 @@ impl RepoModel {
             ignored_outdated: Cell::default(),
             working_tree_event: Cell::default(),
             remote_loaded: Cell::default(),
+            remote_known: Cell::default(),
         })
     }
 
     /// The app outlives its repositories, except while it closes.
-    fn app(&self) -> Option<Rc<App>> {
+    pub fn app(&self) -> Option<Rc<App>> {
         self.app.upgrade()
     }
 
-    fn changed(&self) {
+    pub fn changed(&self) {
         if let Some(app) = self.app() {
             app.changed();
         }
     }
 
-    fn repository(&self) -> Repository {
+    pub fn is_worktree(&self) -> bool {
+        self.main.borrow().is_some()
+    }
+
+    /// The repository itself, or the one that this is a worktree of. They share the branches and the configuration.
+    pub fn family(&self) -> PathBuf {
+        self.main.borrow().clone().unwrap_or_else(|| self.path.clone())
+    }
+
+    pub fn repository(&self) -> Repository {
         let settings = self.app().map(|app| app.settings.borrow().allowed_programs.clone()).unwrap_or_default();
-        let allowed = settings.get(&*self.path.to_string_lossy()).cloned().unwrap_or_default();
+        let allowed = settings.get(&*self.family().to_string_lossy()).cloned().unwrap_or_default();
         self.repository.borrow().allowing(allowed)
     }
 
@@ -192,7 +264,7 @@ impl RepoModel {
     /// The user allowed the programs that are on the screen. If there are others by now, it asks again.
     pub fn allow_programs(self: &Rc<Self>) {
         let Some(app) = self.app() else { return };
-        let (path, programs) = (self.path.to_string_lossy().into_owned(), self.programs.borrow().clone());
+        let (path, programs) = (self.family().to_string_lossy().into_owned(), self.programs.borrow().clone());
         app.update_settings(|settings| drop(settings.allowed_programs.insert(path, programs)));
         self.refresh(true);
         let this = self.clone();
@@ -275,7 +347,8 @@ impl RepoModel {
 
     pub fn pull_request_url(&self) -> Option<String> {
         let head = self.head();
-        if head.upstream.is_none() || head.upstream_gone || self.is_on_protected_branch() {
+        let has_one = self.pull_request.borrow().as_ref().is_some_and(PullRequest::is_open);
+        if head.upstream.is_none() || head.upstream_gone || self.is_on_protected_branch() || has_one {
             return None;
         }
         self.pull_request_url_for(&head.branch?)
@@ -383,6 +456,9 @@ impl RepoModel {
     }
 
     fn affects_diff(&self, working_tree: bool, folders: &HashSet<String>) -> bool {
+        if self.reviewing.get() {
+            return self.review_selected.borrow().as_ref().is_some_and(|path| folders.contains(folder_of(path)));
+        }
         let selected = self.selected.borrow();
         let [item] = selected.items.as_slice() else { return false };
         // The staged version only changes with the index, inside `.git`.
@@ -402,9 +478,12 @@ impl RepoModel {
         let reload_diff = self.reload_diff.replace(false);
         let from_working_tree = self.working_tree_event.replace(false);
         let repository = self.repository();
-        let result =
-            blocking(move || Ok((repository.status(UntrackedFiles::All)?, repository.operation_in_progress()?))).await;
-        let (status, operation): (RepoStatus, _) = match result {
+        let result = blocking(move || {
+            let worktrees = linked_worktrees(repository.path());
+            Ok((repository.status(UntrackedFiles::All)?, repository.operation_in_progress()?, worktrees))
+        })
+        .await;
+        let (status, operation, worktrees): (RepoStatus, _, _) = match result {
             Ok(result) => result,
             Err(error) => {
                 let error: GitError = error;
@@ -415,6 +494,8 @@ impl RepoModel {
                     // Nothing of what was read before is shown or can be used.
                     self.status.take();
                     self.operation.set(None);
+                    self.review.take();
+                    self.reviewing.set(false);
                     self.reconcile_selection(true);
                 }
                 if !self.path.exists()
@@ -435,7 +516,17 @@ impl RepoModel {
         *self.error.borrow_mut() = None;
         self.programs.take();
         self.reconcile_selection(reload_diff || self.selected_change().map(|(change, _)| change) != before);
+        self.update_review(is_new, reload_diff);
         self.changed();
+        if self.is_selected() {
+            self.load_pull_request();
+        }
+        // An agent created a worktree, or deleted it.
+        if self.worktrees.replace(Some(worktrees.clone())).is_some_and(|before| before != worktrees)
+            && let Some(app) = self.app()
+        {
+            app.repository_vanished();
+        }
         // File events that changed nothing come from ignored folders that the watcher does not know yet (a new build
         // folder): read the list again, at most every 30 seconds.
         let is_old = self.ignored_loaded.get().is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(30));
@@ -457,7 +548,7 @@ impl RepoModel {
     }
 
     /// The main remote, its web page and its default branch. Read once, when the repository is first selected.
-    pub async fn load_remote(&self, again: bool) {
+    pub async fn load_remote(self: &Rc<Self>, again: bool) {
         if self.remote_loaded.replace(true) && !again {
             return;
         }
@@ -472,7 +563,9 @@ impl RepoModel {
             read.await.map_or((None, None, None), |(remote, web, branch)| (Some(remote), web, branch));
         *self.main_remote.borrow_mut() = remote;
         *self.web.borrow_mut() = web;
-        *self.default_branch.borrow_mut() = branch;
+        self.remote_known.set(true);
+        let is_new = self.default_branch.replace(branch.clone()) != branch;
+        self.update_review(is_new, false);
         self.changed();
     }
 
@@ -491,9 +584,13 @@ impl RepoModel {
         let chosen = self.app()?.settings.borrow().merge_source_branch.trim().to_owned();
         let branch =
             Some(chosen).filter(|chosen| !chosen.is_empty()).or_else(|| self.default_branch.borrow().clone())?;
-        let remote =
-            self.main_remote.borrow().as_ref().map_or_else(|| branch.clone(), |remote| format!("{remote}/{branch}"));
+        let remote = self.on_remote(&branch);
         Some((branch, remote))
+    }
+
+    /// The name of a branch on the main remote, if there is any.
+    pub fn on_remote(&self, branch: &str) -> String {
+        self.main_remote.borrow().as_ref().map_or_else(|| branch.to_owned(), |remote| format!("{remote}/{branch}"))
     }
 
     // MARK: Selection
@@ -604,6 +701,14 @@ impl RepoModel {
 
     // MARK: Diff
 
+    /// Reads something apart from the queue of operations.
+    pub async fn read<T: Send + 'static>(
+        &self, work: impl FnOnce(&Repository) -> Result<T, GitError> + Send + 'static,
+    ) -> Result<T, GitError> {
+        let repository = self.repository();
+        blocking(move || work(&repository)).await
+    }
+
     /// Another repository was selected: the diff and the branches are dropped to free memory. They are read again when
     /// they are needed.
     pub fn deselected(&self) {
@@ -612,24 +717,34 @@ impl RepoModel {
         self.conflicts.borrow_mut().retain(|_, conflict| conflict.chosen() > 0);
         self.branches.take();
         self.branches_loaded.set(false);
+        self.composing.take();
     }
 
-    fn load_diff(self: &Rc<Self>) {
+    pub fn load_diff(self: &Rc<Self>) {
         let request = self.diff_request.get() + 1;
         self.diff_request.set(request);
-        let selected = self.selected_change().filter(|(change, _)| !change.is_directory());
+        let is_review = self.reviewing.get();
+        let selected = self.shown_change().filter(|(change, _)| !change.is_directory());
         let Some((change, staged)) = selected.filter(|_| self.is_selected()) else {
             *self.diff.borrow_mut() = DiffState::Nothing;
             self.changed();
             return;
         };
-        if change.is_conflicted() {
+        if change.is_conflicted() && !is_review {
             self.load_conflict(change.path, request);
             return;
         }
         let item = Item { path: change.path.clone(), staged };
+        let since_review = self.shows_since_review();
+        let base = self.review.borrow().as_ref().filter(|_| is_review).map(|review| review.base.clone());
         let previous = match &*self.diff.borrow() {
-            DiffState::Loaded(loaded) if loaded.item == item => Some(loaded.clone()),
+            DiffState::Loaded(loaded)
+                if loaded.item == item
+                    && loaded.is_review == is_review
+                    && (!is_review || loaded.since_review == since_review) =>
+            {
+                Some(loaded.clone())
+            }
             _ => None,
         };
         // While the same file is loaded again its old diff stays.
@@ -640,23 +755,28 @@ impl RepoModel {
         spawn(async move {
             let repository = this.repository();
             let result = blocking(move || {
-                let diff = repository.diff(&change, staged, 3, MAX_DIFF_BYTES)?.unwrap_or_default();
-                let document = Document::new(diff);
+                let (diff, seen) = match base {
+                    Some(base) => repository.review_diff(&base, &change, since_review, MAX_DIFF_BYTES)?,
+                    None => (repository.diff(&change, staged, 3, MAX_DIFF_BYTES)?, None),
+                };
+                let document = Document::new(diff.unwrap_or_default());
                 // The diff is of the file on disk, not of a staged or deleted version.
                 let on_disk = document.is_binary && !staged && change.unstaged != Some(ChangeKind::Deleted);
                 let file = repository.path().join(&change.path);
                 let size = on_disk.then(|| regular_file_size(&file)).flatten();
                 let image = Some(file).filter(|file| size.is_some_and(|size| size < MAX_IMAGE_BYTES) && is_image(file));
-                Ok::<_, GitError>((document, size, image))
+                Ok::<_, GitError>((document, size, image, seen))
             });
             let result = result.await;
             if this.diff_request.get() != request {
                 return;
             }
             *this.diff.borrow_mut() = match result {
-                Ok((document, size, image)) => match previous {
+                Ok((document, size, image, seen)) => match previous {
                     // Nothing changed: the selected text and the position are kept.
-                    Some(previous) if *previous.document == document && previous.size == size => {
+                    Some(previous)
+                        if *previous.document == document && previous.size == size && previous.seen == seen =>
+                    {
                         DiffState::Loaded(previous)
                     }
                     previous => DiffState::Loaded(Rc::new(LoadedDiff {
@@ -666,6 +786,9 @@ impl RepoModel {
                         image,
                         selection: Cell::default(),
                         show_all: Cell::new(previous.is_some_and(|previous| previous.show_all.get())),
+                        is_review,
+                        since_review,
+                        seen,
                     })),
                 },
                 Err(error) => DiffState::Error(error.to_string()),
@@ -760,14 +883,14 @@ impl RepoModel {
     }
 
     /// Like `serialized`, but shows the error, if any. `None` if it did not succeed.
-    async fn perform<T: Send + 'static>(
+    pub async fn perform<T: Send + 'static>(
         self: &Rc<Self>, activity: Activity, work: impl FnOnce(&Repository) -> Result<T, GitError> + Send + 'static,
     ) -> Option<T> {
         let result = self.serialized(activity, work).await;
         result.map_err(|error| self.report(&error)).ok()
     }
 
-    fn report(&self, error: &GitError) {
+    pub fn report(&self, error: &GitError) {
         if error.is_cancelled() {
             return;
         }
@@ -866,9 +989,11 @@ impl RepoModel {
             [change] => strings.invoke_discard_one(visible(change.file_name()).into()),
             changes => strings.invoke_discard_several(changes.len() as i32),
         });
+        let has_new = changes.iter().any(|change| change.unstaged == Some(ChangeKind::Untracked));
         let question = Question {
             title,
-            message: app.text(|strings| strings.invoke_discard_message()),
+            message: app.text(|strings| strings.invoke_discard_message(has_new)),
+            details: app.not_saved(&self.too_big_to_save(&changes).await),
             confirm: app.text(|strings| strings.invoke_discard()),
             destructive: true,
             ..Default::default()
@@ -886,7 +1011,11 @@ impl RepoModel {
             self.refresh(true);
             return;
         }
-        self.perform(Activity::Discarding, move |repository| repository.discard(&changes)).await;
+        let discarded = self.perform(Activity::Discarding, move |repository| repository.discard_saving(&changes));
+        if let Some(Some(point)) = discarded.await {
+            let undo = self.undo_with(&app, point);
+            app.toast(ToastStyle::Success, app.text(|strings| strings.invoke_discarded()), None, Some(undo));
+        }
     }
 
     /// Commits what is staged; with nothing staged, stages everything first (nested repositories excepted). Pushing to
@@ -967,7 +1096,7 @@ impl RepoModel {
         let action = self
             .pull_request_url_for(&branch)
             .filter(|_| !is_protected)
-            .map(|address| (app.text(|strings| strings.invoke_create_pull_request()), address));
+            .map(|address| (app.text(|strings| strings.invoke_create_pull_request()), ToastAction::Open(address)));
         app.toast(ToastStyle::Success, message, None, action);
     }
 
@@ -1093,6 +1222,7 @@ impl RepoModel {
         let question = Question {
             title: app.text(|strings| strings.invoke_abort_question()),
             message: app.text(|strings| strings.invoke_abort_message()),
+            details: app.not_saved(&self.too_big_to_save(&self.status().changes).await),
             confirm: app.text(|strings| strings.invoke_abort()),
             destructive: true,
             ..Default::default()
@@ -1101,7 +1231,7 @@ impl RepoModel {
         // If it ended meanwhile there may be another one.
         if app.confirm(question).await
             && self.operation.get() == asked
-            && self.perform(Activity::Aborting, Repository::abort_operation).await.is_some()
+            && self.perform(Activity::Aborting, Repository::abort_saving).await.is_some()
         {
             self.succeed(|strings| strings.invoke_aborted());
         }

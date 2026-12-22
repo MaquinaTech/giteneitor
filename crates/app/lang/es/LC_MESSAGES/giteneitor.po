@@ -7,6 +7,15 @@ msgstr ""
 msgid "(empty)"
 msgstr "(vacío)"
 
+msgid "A connected agent says when it works, finishes or needs you, and receives your comments. You see what is added to its settings before accepting it."
+msgstr "Un agente conectado avisa de cuándo trabaja, termina o te necesita, y recibe tus comentarios. Antes de aceptar ves lo que se añade a su configuración."
+
+msgid "A copy of the current file is kept in {}."
+msgstr "Se guarda una copia del archivo actual en {}."
+
+msgid "A restore point is saved first, so you can undo it."
+msgstr "Antes se guarda un punto de restauración, así que podrás deshacerlo."
+
 msgid "Abort"
 msgstr "Abortar"
 
@@ -49,6 +58,9 @@ msgstr "Añadido"
 msgid "Added:"
 msgstr "Añadida:"
 
+msgid "against {}"
+msgstr "respecto a {}"
+
 msgid "All Clean"
 msgstr "Todo limpio"
 
@@ -64,13 +76,30 @@ msgstr "Ya estaba en ella"
 msgid "Already up to date with {}"
 msgstr "Ya estabas al día con {}"
 
+msgid "also changed in {}"
+msgstr "también cambiado en {}"
+
+msgid "An agent is working in this worktree. End its session before deleting it."
+msgstr "Hay un agente trabajando en este worktree. Cierra su sesión antes de borrarlo."
+
+msgid "and {n} more"
+msgid_plural "and {n} more"
+msgstr[0] "y {n} más"
+msgstr[1] "y {n} más"
+
 msgid "And {n} more file"
 msgid_plural "And {n} more files"
 msgstr[0] "Y {n} archivo más"
 msgstr[1] "Y {n} archivos más"
 
+msgid "Another folder of this repository, next to it, with its own branch: an agent can work there without touching yours."
+msgstr "Otra carpeta de este repositorio, a su lado y con su propia rama: un agente puede trabajar ahí sin tocar la tuya."
+
 msgid "Applying Patches (git am)"
 msgstr "Aplicando parches (git am)"
+
+msgid "approved"
+msgstr "aprobada"
 
 msgid "Apps"
 msgstr "Apps"
@@ -83,6 +112,18 @@ msgstr "El fetch automático solo se hace con la app en primer plano."
 
 msgid "Base"
 msgstr "Base"
+
+msgid "Before aborting"
+msgstr "Antes de abortar"
+
+msgid "Before deleting a worktree"
+msgstr "Antes de borrar un worktree"
+
+msgid "Before discarding"
+msgstr "Antes de descartar"
+
+msgid "Before restoring another one"
+msgstr "Antes de restaurar otro"
 
 msgid "Bigger Text"
 msgstr "Texto más grande"
@@ -104,6 +145,9 @@ msgstr "La rama no existe"
 
 msgid "Branch for all (e.g. feature/login)"
 msgstr "Rama para todos (p. ej. feature/login)"
+
+msgid "Branch for the worktree"
+msgstr "Rama para el worktree"
 
 msgid "Branch names can't contain spaces or ~ ^ : ? * [ \\"
 msgstr "Los nombres de rama no pueden tener espacios ni ~ ^ : ? * [ \\"
@@ -132,8 +176,26 @@ msgstr "Las ramas han divergido"
 msgid "Cancel"
 msgstr "Cancelar"
 
+msgid "Changed since you reviewed it"
+msgstr "Ha cambiado desde que lo revisaste"
+
+msgid "Changes discarded"
+msgstr "Cambios descartados"
+
+msgid "changes requested"
+msgstr "piden cambios"
+
 msgid "Change…"
 msgstr "Cambiar…"
+
+msgid "checks failed"
+msgstr "comprobaciones fallidas"
+
+msgid "checks passed"
+msgstr "comprobaciones superadas"
+
+msgid "checks running"
+msgstr "comprobaciones en curso"
 
 msgid "Cherry-Pick in Progress"
 msgstr "Cherry-pick en curso"
@@ -165,11 +227,23 @@ msgstr "Cerrar"
 msgid "Close Window"
 msgstr "Cerrar ventana"
 
+msgid "closed"
+msgstr "cerrada"
+
+msgid "Coding Agents"
+msgstr "Agentes de programación"
+
 msgid "Comma-separated; * matches any text (release/*). They show a lock, and pushing to them asks for confirmation. The real protection is enforced by your git server."
 msgstr "Separadas por comas; * vale por cualquier texto (release/*). Se marcan con un candado y hacer push a ellas pide confirmación. El bloqueo real lo hace tu servidor de git."
 
 msgid "Command Palette"
 msgstr "Paleta de comandos"
+
+msgid "Comment on the Selected Lines"
+msgstr "Comentar las líneas seleccionadas"
+
+msgid "Comments copied. Paste them to your agent."
+msgstr "Comentarios copiados. Pégaselos a tu agente."
 
 msgid "Commit"
 msgstr "Commit"
@@ -210,6 +284,24 @@ msgstr "Conflictos"
 msgid "Conflicts resolved"
 msgstr "Conflictos resueltos"
 
+msgid "Connect"
+msgstr "Conectar"
+
+msgid "Connect Claude Code or Codex in Settings to send them your comments. With any other agent, copy them as a prompt."
+msgstr "Conecta Claude Code o Codex en Ajustes para enviarles tus comentarios. Con cualquier otro agente, cópialos como prompt."
+
+msgid "Connect {}?"
+msgstr "¿Conectar {}?"
+
+msgid "Connected"
+msgstr "Conectado"
+
+msgid "Connected to another copy of the app"
+msgstr "Conectado a otra copia de la app"
+
+msgid "Connect…"
+msgstr "Conectar…"
+
 msgid "Continue"
 msgstr "Continuar"
 
@@ -233,6 +325,9 @@ msgstr "Copiado sin cambios"
 
 msgid "Copy"
 msgstr "Copiar"
+
+msgid "Copy as a Prompt"
+msgstr "Copiar como prompt"
 
 msgid "Copy Path"
 msgstr "Copiar ruta"
@@ -261,6 +356,9 @@ msgstr "Crear «{0}» desde {1}"
 msgid "Creating branch…"
 msgstr "Creando rama…"
 
+msgid "Creating worktree…"
+msgstr "Creando el worktree…"
+
 msgid "current branch"
 msgstr "rama actual"
 
@@ -270,8 +368,37 @@ msgstr "Cortar"
 msgid "Default merge source"
 msgstr "Rama de origen para merges"
 
+msgid "Delete All"
+msgstr "Borrar todos"
+
+msgid "Delete All…"
+msgstr "Borrar todos…"
+
+msgid "Delete Comment"
+msgstr "Borrar el comentario"
+
+msgid "Delete It and Its Branch"
+msgstr "Borrar también su rama"
+
+msgid "Delete the comments? {n} is not resolved."
+msgid_plural "Delete the comments? {n} are not resolved."
+msgstr[0] "¿Borrar los comentarios? Hay {n} sin resolver."
+msgstr[1] "¿Borrar los comentarios? Hay {n} sin resolver."
+
+msgid "Delete the worktree {}?"
+msgstr "¿Borrar el worktree {}?"
+
+msgid "Delete Worktree"
+msgstr "Borrar el worktree"
+
+msgid "Delete Worktree…"
+msgstr "Borrar el worktree…"
+
 msgid "Deleted"
 msgstr "Borrado"
+
+msgid "Deleting worktree…"
+msgstr "Borrando el worktree…"
 
 msgid "Detached HEAD"
 msgstr "HEAD desacoplado"
@@ -285,6 +412,9 @@ msgstr "Diff demasiado grande"
 msgid "Discard"
 msgstr "Descartar"
 
+msgid "Discard Block…"
+msgstr "Descartar bloque…"
+
 msgid "Discard changes in {n} file?"
 msgid_plural "Discard changes in {n} files?"
 msgstr[0] "¿Descartar los cambios de {n} archivo?"
@@ -296,14 +426,32 @@ msgstr "Descartar cambios…"
 msgid "Discard the changes to {}?"
 msgstr "¿Descartar los cambios de {}?"
 
+msgid "Discard this block?"
+msgstr "¿Descartar este bloque?"
+
 msgid "Discarding…"
 msgstr "Descartando…"
+
+msgid "Disconnect"
+msgstr "Desconectar"
+
+msgid "Disconnect {}?"
+msgstr "¿Desconectar {}?"
+
+msgid "Disconnect…"
+msgstr "Desconectar…"
 
 msgid "Do You Trust This Repository?"
 msgstr "¿Confías en este repositorio?"
 
 msgid "Done"
 msgstr "Hecho"
+
+msgid "draft"
+msgstr "borrador"
+
+msgid "Edit Comment"
+msgstr "Editar el comentario"
 
 msgid "Editor"
 msgstr "Editor"
@@ -315,6 +463,9 @@ msgstr[1] "Entrarán todos los cambios: {n} archivos"
 
 msgid "Every {} minutes"
 msgstr "Cada {} minutos"
+
+msgid "Everything"
+msgstr "Todo"
 
 msgid "Favorites"
 msgstr "Favoritos"
@@ -355,6 +506,9 @@ msgstr "Haciendo fetch…"
 
 msgid "File"
 msgstr "Archivo"
+
+msgid "Files that git ignores, such as .env, are lost."
+msgstr "Los archivos que git ignora, como .env, se pierden."
 
 msgid "Filter repositories or branches"
 msgstr "Filtrar repos o ramas"
@@ -412,11 +566,20 @@ msgstr "Ya lo resolví: marcar como resuelto"
 msgid "Incoming"
 msgstr "Entrante"
 
+msgid "It asks GitHub's own program, gh, if you have it and are signed in."
+msgstr "Se lo pregunta a gh, el programa de GitHub, si lo tienes y has iniciado sesión."
+
 msgid "It may be an empty file or a permissions change."
 msgstr "Puede ser un archivo vacío o un cambio de permisos."
 
 msgid "It shows what is pending, and closing the window keeps the app running."
 msgstr "Muestra lo que hay pendiente, y al cerrar la ventana la app sigue abierta."
+
+msgid "Its MCP server could not be registered, so the agent will not say what it did with each comment. In a terminal, run: {}"
+msgstr "No se pudo registrar su servidor MCP, así que el agente no dirá qué hizo con cada comentario. En un terminal, ejecuta: {}"
+
+msgid "Its MCP server could not be removed. In a terminal, run: {}"
+msgstr "No se pudo quitar su servidor MCP. En un terminal, ejecuta: {}"
 
 msgid "Its own configuration makes git run these programs, even just to read it. That is normal with tools like git-crypt, but a folder from someone you don't know could use it to harm your computer."
 msgstr "Su propia configuración hace que git ejecute estos programas, incluso solo para leerlo. Es normal con herramientas como git-crypt, pero una carpeta de alguien que no conoces podría usarlo para dañar tu ordenador."
@@ -428,6 +591,11 @@ msgid "Its remote branch was deleted, for example after its pull request was mer
 msgid_plural "Its remote branch was deleted, for example after its pull request was merged. {n} commits are on no remote branch: push to publish the branch again, or switch to another branch."
 msgstr[0] "Su rama remota se borró, por ejemplo al fusionar su pull request. {n} commit no está en ninguna rama remota: haz push para volver a publicar la rama o cambia a otra rama."
 msgstr[1] "Su rama remota se borró, por ejemplo al fusionar su pull request. {n} commits no están en ninguna rama remota: haz push para volver a publicar la rama o cambia a otra rama."
+
+msgid "Its {n} uncommitted file is saved in a restore point."
+msgid_plural "Its {n} uncommitted files are saved in a restore point."
+msgstr[0] "Su archivo sin confirmar ({n}) se guarda en un punto de restauración."
+msgstr[1] "Sus {n} archivos sin confirmar se guardan en un punto de restauración."
 
 msgid "Length of the first line"
 msgstr "Longitud de la primera línea"
@@ -441,11 +609,17 @@ msgstr "Volver a buscar repos"
 msgid "Look for repositories again"
 msgstr "Volver a buscar repos"
 
+msgid "Mark All"
+msgstr "Marcar todos"
+
 msgid "Mark as Resolved"
 msgstr "Marcar como resuelto"
 
 msgid "Mark as Resolved Anyway"
 msgstr "Marcar como resuelto igualmente"
+
+msgid "Mark as Reviewed"
+msgstr "Marcar como revisado"
 
 msgid "Merge"
 msgstr "Hacer merge"
@@ -458,6 +632,9 @@ msgstr "Merge en curso"
 
 msgid "Merge into {}"
 msgstr "Traer cambios a {}"
+
+msgid "merged"
+msgstr "fusionada"
 
 msgid "Merged {}"
 msgstr "Merge de {} completado"
@@ -474,11 +651,26 @@ msgstr "Modificado"
 msgid "More"
 msgstr "Más"
 
+msgid "Move Giteneitor to your applications folder first: from where it is now, the agent could not find it later."
+msgstr "Mueve antes Giteneitor a tu carpeta de aplicaciones: desde donde está ahora, el agente no podría encontrarlo más tarde."
+
 msgid "New"
 msgstr "Nuevo"
 
 msgid "New Changes on the Remote"
 msgstr "Hay cambios nuevos en el remoto"
+
+msgid "New files will be deleted."
+msgstr "Los archivos nuevos se borrarán."
+
+msgid "New Worktree"
+msgstr "Nuevo worktree"
+
+msgid "New Worktree…"
+msgstr "Nuevo worktree…"
+
+msgid "No Agent Is Connected"
+msgstr "No hay ningún agente conectado"
 
 msgid "No branch is checked out. Switch to a branch to commit on it."
 msgstr "No hay ninguna rama activa. Cambia a una rama para hacer commits en ella."
@@ -516,14 +708,38 @@ msgstr "Sin resultados"
 msgid "Not a valid branch name"
 msgstr "No es un nombre de rama válido"
 
+msgid "Not connected"
+msgstr "Sin conectar"
+
 msgid "Not found"
 msgstr "No está"
+
+msgid "Not marked: the file changed while you were looking at it."
+msgstr "No se ha marcado: el archivo ha cambiado mientras lo mirabas."
+
+msgid "Not on this computer"
+msgstr "No está en este ordenador"
+
+msgid "Not reviewed"
+msgstr "Sin revisar"
+
+msgid "Not sent"
+msgstr "Sin enviar"
+
+msgid "Nothing is different from {}."
+msgstr "No hay ninguna diferencia con {}."
 
 msgid "Nothing staged. Resolve the conflicts to continue."
 msgstr "Nada preparado. Resuelve los conflictos para continuar."
 
 msgid "Nothing staged: the commit will include every change. Check ○ to pick files."
 msgstr "Nada preparado: el commit incluirá todos los cambios. Marca ○ para elegir archivos."
+
+msgid "Nothing was changed: the agent's settings changed in the meantime. Try again."
+msgstr "No se ha cambiado nada: la configuración del agente ha cambiado mientras tanto. Vuelve a intentarlo."
+
+msgid "Nothing was changed: the agent's settings file could not be read. Check that it is valid JSON."
+msgstr "No se ha cambiado nada: no se ha podido leer la configuración del agente. Comprueba que es JSON válido."
 
 msgid "Nothing was discarded: the files changed in the meantime. Check them and try again."
 msgstr "No se ha descartado nada: los archivos han cambiado mientras tanto. Revísalos y vuelve a intentarlo."
@@ -540,11 +756,20 @@ msgstr "Desactivado"
 msgid "on {}"
 msgstr "en {}"
 
+msgid "Once a day it asks GitHub for the list of versions. It sends nothing about you."
+msgstr "Una vez al día le pide a GitHub la lista de versiones. No envía nada sobre ti."
+
 msgid "Only the File Mode Changed"
 msgstr "Solo cambiaron los permisos"
 
+msgid "Only What Is New"
+msgstr "Solo lo nuevo"
+
 msgid "Open"
 msgstr "Abrir"
+
+msgid "open"
+msgstr "abierta"
 
 msgid "Open Giteneitor"
 msgstr "Abrir Giteneitor"
@@ -557,6 +782,12 @@ msgstr "Abrir en {}"
 
 msgid "Open on {}"
 msgstr "Abrir en {}"
+
+msgid "Open Settings"
+msgstr "Abrir Ajustes"
+
+msgid "Open the Pull Request"
+msgstr "Abrir la pull request"
 
 msgid "Open {}"
 msgstr "Abrir {}"
@@ -605,6 +836,9 @@ msgstr "Pull en todos"
 
 msgid "Pull complete"
 msgstr "Pull completado"
+
+msgid "Pull request"
+msgstr "Pull request"
 
 msgid "Pull {}"
 msgstr "Pull {}"
@@ -695,11 +929,26 @@ msgid_plural "Resolve {n} conflicted files before committing"
 msgstr[0] "Resuelve {n} archivo en conflicto antes del commit"
 msgstr[1] "Resuelve {n} archivos en conflicto antes del commit"
 
+msgid "Resolved"
+msgstr "Resuelto"
+
 msgid "resolved"
 msgstr "resuelto"
 
 msgid "Resolving…"
 msgstr "Resolviendo…"
+
+msgid "Restore"
+msgstr "Restaurar"
+
+msgid "Restore Points"
+msgstr "Puntos de restauración"
+
+msgid "Restore Points…"
+msgstr "Puntos de restauración…"
+
+msgid "Restoring…"
+msgstr "Restaurando…"
 
 msgid "Results"
 msgstr "Resultados"
@@ -707,8 +956,35 @@ msgstr "Resultados"
 msgid "Revert in Progress"
 msgstr "Revert en curso"
 
+msgid "Review Branch"
+msgstr "Revisar la rama"
+
+msgid "Review the Whole Branch"
+msgstr "Revisar la rama entera"
+
+msgid "Reviewed"
+msgstr "Revisado"
+
+msgid "Reviewed ✓"
+msgstr "Revisado ✓"
+
 msgid "Save and Mark Resolved"
 msgstr "Guardar y marcar resuelto"
+
+msgid "Save Comment"
+msgstr "Guardar comentario"
+
+msgid "Save One Now"
+msgstr "Guardar uno ahora"
+
+msgid "Saved by you"
+msgstr "Guardado por ti"
+
+msgid "Saving…"
+msgstr "Guardando…"
+
+msgid "Say when there is a new version of Giteneitor"
+msgstr "Avisar cuando haya una versión nueva de Giteneitor"
 
 msgid "Search branches"
 msgstr "Buscar rama"
@@ -725,6 +1001,18 @@ msgstr "Selecciona un repositorio en la barra lateral."
 msgid "Select All"
 msgstr "Seleccionar todo"
 
+msgid "Send"
+msgstr "Enviar"
+
+msgid "Send to the Agent"
+msgstr "Enviar al agente"
+
+msgid "Sent"
+msgstr "Enviado"
+
+msgid "Sent: the agent goes on with your comments"
+msgstr "Enviado: el agente sigue con tus comentarios"
+
 msgid "Settings"
 msgstr "Ajustes"
 
@@ -740,6 +1028,9 @@ msgstr "Mostrar igualmente"
 msgid "Show Base"
 msgstr "Mostrar base"
 
+msgid "Show everything that the branch changes"
+msgstr "Mostrar todo lo que cambia la rama"
+
 msgid "Show in Folder"
 msgstr "Mostrar en la carpeta"
 
@@ -749,11 +1040,23 @@ msgstr "Mostrar en la barra de menús"
 msgid "Show in the system tray"
 msgstr "Mostrar en la bandeja del sistema"
 
+msgid "Show only what is not committed"
+msgstr "Mostrar solo lo que está sin confirmar"
+
+msgid "Show the pull request of the branch and its checks"
+msgstr "Mostrar la pull request de la rama y sus comprobaciones"
+
 msgid "Show {}"
 msgstr "Mostrar {}"
 
 msgid "Smaller Text"
 msgstr "Texto más pequeño"
+
+msgid "Space marks a file and goes on to the next"
+msgstr "Espacio marca un archivo y pasa al siguiente"
+
+msgid "Space marks the file as reviewed. So does a double-click."
+msgstr "La barra espaciadora marca el archivo como revisado. También el doble clic."
 
 msgid "Space stages or unstages the file. So does a double-click."
 msgstr "Espacio prepara o quita el archivo. Doble clic también."
@@ -766,6 +1069,9 @@ msgstr "Preparar"
 
 msgid "Stage All"
 msgstr "Preparar todo"
+
+msgid "Stage Block"
+msgstr "Preparar bloque"
 
 msgid "Staged"
 msgstr "Preparado"
@@ -814,14 +1120,35 @@ msgstr "Terminal"
 msgid "The <<<<<<< and >>>>>>> lines would be committed as they are."
 msgstr "Las líneas <<<<<<< y >>>>>>> irían al commit tal cual."
 
+msgid "The agent gets your comments when it finishes what it is doing"
+msgstr "El agente recibirá tus comentarios cuando termine lo que está haciendo"
+
+msgid "The agent gets your comments with the next message that you write to it in this folder"
+msgstr "El agente recibirá tus comentarios con el próximo mensaje que le escribas en esta carpeta"
+
+msgid "The agent has it"
+msgstr "Lo tiene el agente"
+
+msgid "The agent's settings could not be written."
+msgstr "No se ha podido escribir la configuración del agente."
+
 msgid "The branch goes back to how it was before it started. Conflict resolutions made so far are lost."
 msgstr "La rama vuelve a como estaba antes de empezar. Se perderán las resoluciones de conflictos hechas hasta ahora."
+
+msgid "The branch {} and its commits stay."
+msgstr "La rama {} y sus commits se quedan."
 
 msgid "The chosen branch is merged into your current branch."
 msgstr "Se hará merge de la rama elegida en tu rama actual."
 
 msgid "The file still has conflict markers"
 msgstr "El archivo aún tiene marcas de conflicto"
+
+msgid "The files are already like that"
+msgstr "Los archivos ya están así"
+
+msgid "The folder {} is deleted."
+msgstr "Se borra la carpeta {}."
 
 msgid "The incoming branch deleted this file and yours changed it."
 msgstr "La rama entrante borró este archivo y la tuya lo cambió."
@@ -831,14 +1158,26 @@ msgid_plural "The remote has {n} commits you don't have."
 msgstr[0] "El remoto tiene {n} commit que no tienes."
 msgstr[1] "El remoto tiene {n} commits que no tienes."
 
-msgid "This can't be undone. New files will be deleted."
-msgstr "No se puede deshacer. Los archivos nuevos se borrarán."
+msgid "There are none yet"
+msgstr "Todavía no hay ninguno"
+
+msgid "There is no other branch to compare this one with."
+msgstr "No hay otra rama con la que comparar esta."
+
+msgid "There is nothing to save: everything is committed."
+msgstr "No hay nada que guardar: todo está confirmado."
+
+msgid "These files are over 100 MB. They are not saved in the restore point, so this can't be undone for them:"
+msgstr "Estos archivos pasan de 100 MB. No se guardan en el punto de restauración, así que con ellos no se podrá deshacer:"
 
 msgid "This change is too big to show here."
 msgstr "Este cambio es demasiado grande para mostrarlo aquí."
 
 msgid "This conflict can't be split into blocks: it isn't text, or it has other lines like the conflict markers. Choose which version to keep, or resolve it in your editor."
 msgstr "Este conflicto no se puede dividir en bloques: no es texto, o tiene otras líneas como las marcas de conflicto. Elige qué versión conservar o resuélvelo en tu editor."
+
+msgid "This is added to {}, next to what you have there, and an MCP server called giteneitor is registered. {} will tell Giteneitor when it works, finishes or needs you, and will receive your comments. Nothing leaves this computer."
+msgstr "Esto se añade a {}, junto a lo que ya tienes, y se registra un servidor MCP llamado giteneitor. {} avisará a Giteneitor de cuándo trabaja, termina o te necesita, y recibirá tus comentarios. Nada sale de este ordenador."
 
 msgid "to pull"
 msgstr "por bajar"
@@ -855,6 +1194,12 @@ msgstr "Reintentar"
 msgid "Type changed"
 msgstr "Tipo cambiado"
 
+msgid "Uncommitted"
+msgstr "Sin confirmar"
+
+msgid "Undo"
+msgstr "Deshacer"
+
 msgid "Unpublished Branch"
 msgstr "Rama sin publicar"
 
@@ -863,6 +1208,9 @@ msgstr "Quitar de preparados"
 
 msgid "Unstage All"
 msgstr "Quitar todo de preparados"
+
+msgid "Unstage Block"
+msgstr "Quitar bloque"
 
 msgid "Unstaged"
 msgstr "Sin preparar"
@@ -885,11 +1233,23 @@ msgstr "Usar la versión entrante"
 msgid "Use My Version"
 msgstr "Usar mi versión"
 
+msgid "Version {} is available"
+msgstr "La versión {} está disponible"
+
 msgid "Very Large Diff"
 msgstr "Diff muy grande"
 
 msgid "View"
 msgstr "Visualización"
+
+msgid "What Giteneitor added to {} is removed, and so is its MCP server."
+msgstr "Se quita lo que Giteneitor añadió a {}, y también su servidor MCP."
+
+msgid "What should the agent change here?"
+msgstr "¿Qué debería cambiar aquí el agente?"
+
+msgid "Whole Branch"
+msgstr "Rama entera"
 
 msgid "Whole-File Conflict"
 msgstr "Conflicto de archivo completo"
@@ -899,6 +1259,15 @@ msgstr "Ventana"
 
 msgid "with changes"
 msgstr "con cambios"
+
+msgid "worktree"
+msgstr "worktree"
+
+msgid "Worktree created in {}"
+msgstr "Worktree creado en {}"
+
+msgid "Worktree deleted"
+msgstr "Worktree borrado"
 
 msgid "You have commits to push and the remote has others you don't have. Pull first."
 msgstr "Tienes commits sin subir y el remoto tiene otros que no tienes. Haz pull primero."
@@ -916,8 +1285,17 @@ msgstr[1] "Tienes {n} commits pendientes de subir."
 msgid "Your branch deleted this file and the incoming one changed it."
 msgstr "Tu rama borró este archivo y la entrante lo cambió."
 
+msgid "Your Turn"
+msgstr "Te toca a ti"
+
+msgid "Your uncommitted files are saved here before something discards them. The last 20 are kept, only on this computer. Restoring one saves first what it replaces."
+msgstr "Aquí se guardan tus archivos sin confirmar antes de que algo los descarte. Se conservan los 20 últimos, solo en este ordenador. Al restaurar uno, antes se guarda lo que reemplaza."
+
 msgid "Your Version"
 msgstr "Tu versión"
+
+msgid "{0} asks to use {1}"
+msgstr "{0} pide usar {1}"
 
 msgid "{0} of {1} resolved"
 msgstr "{0} de {1} resueltos"
@@ -926,6 +1304,16 @@ msgid "{n} changed file"
 msgid_plural "{n} changed files"
 msgstr[0] "{n} archivo con cambios"
 msgstr[1] "{n} archivos con cambios"
+
+msgid "{n} comment"
+msgid_plural "{n} comments"
+msgstr[0] "{n} comentario"
+msgstr[1] "{n} comentarios"
+
+msgid "{n} commit"
+msgid_plural "{n} commits"
+msgstr[0] "{n} commit"
+msgstr[1] "{n} commits"
 
 msgid "{n} commit to pull"
 msgid_plural "{n} commits to pull"
@@ -956,6 +1344,16 @@ msgid "{n} file"
 msgid_plural "{n} files"
 msgstr[0] "{n} archivo"
 msgstr[1] "{n} archivos"
+
+msgid "{n} file has also changed in {}"
+msgid_plural "{n} files have also changed in {}"
+msgstr[0] "{n} archivo ha cambiado también en {}"
+msgstr[1] "{n} archivos han cambiado también en {}"
+
+msgid "{n} file restored"
+msgid_plural "{n} files restored"
+msgstr[0] "{n} archivo restaurado"
+msgstr[1] "{n} archivos restaurados"
 
 msgid "{n} file selected"
 msgid_plural "{n} files selected"
@@ -1027,6 +1425,11 @@ msgid_plural "{n} unstaged files stay out"
 msgstr[0] "{n} sin preparar se queda fuera"
 msgstr[1] "{n} sin preparar se quedan fuera"
 
+msgid "{n} was not: there is a folder in its place"
+msgid_plural "{n} were not: there are folders in their place"
+msgstr[0] "{n} no: hay una carpeta en su lugar"
+msgstr[1] "{n} no: hay carpetas en su lugar"
+
 msgid "{n} yr ago"
 msgid_plural "{n} yrs ago"
 msgstr[0] "hace {n} año"
@@ -1035,14 +1438,32 @@ msgstr[1] "hace {n} años"
 msgid "{} changed on disk. It was reloaded: check your choices."
 msgstr "{} cambió en el disco. Se ha recargado: revisa tus elecciones."
 
+msgid "{} connected. Sessions that are open now may need to be restarted."
+msgstr "{} conectado. Puede que tengas que reiniciar las sesiones que ya estén abiertas."
+
+msgid "{} connected. Type /hooks in it once to trust the new hooks."
+msgstr "{} conectado. Escribe /hooks en él una vez para confiar en los hooks nuevos."
+
 msgid "{} d ago"
 msgstr "hace {} d"
+
+msgid "{} disconnected"
+msgstr "{} desconectado"
 
 msgid "{} h ago"
 msgstr "hace {} h"
 
+msgid "{} has finished"
+msgstr "{} ha terminado"
+
 msgid "{} has no remote with a web page."
 msgstr "{} no tiene un remoto con página web."
+
+msgid "{} is waiting for you"
+msgstr "{} te está esperando"
+
+msgid "{} is working"
+msgstr "{} está trabajando"
 
 msgid "{} min"
 msgstr "{} min"
@@ -1052,6 +1473,9 @@ msgstr "hace {} min"
 
 msgid "{} of {}"
 msgstr "{} de {}"
+
+msgid "{} of {} reviewed"
+msgstr "{} de {} revisados"
 
 msgid "{} with changes"
 msgstr "{} con cambios"

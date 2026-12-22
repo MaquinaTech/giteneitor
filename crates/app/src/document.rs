@@ -1,6 +1,6 @@
 //! A diff ready to draw, and its text selection.
 
-use giteneitor_core::{FileDiff, LineKind};
+use giteneitor_core::{DiffHunk, DiffLine, FileDiff, LineKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -80,6 +80,31 @@ impl Document {
             columns: lines.iter().map(|line| width(&line.text)).max().unwrap_or(0),
             lines,
         }
+    }
+
+    /// The lines of the screen where a block starts.
+    pub fn hunks(&self) -> impl Iterator<Item = usize> {
+        self.lines.iter().enumerate().filter(|(_, line)| line.kind == Kind::Hunk).map(|(index, _)| index)
+    }
+
+    /// Block `number`, as it was read.
+    pub fn hunk(&self, number: usize) -> Option<DiffHunk> {
+        let start = self.hunks().nth(number)?;
+        let mut hunk = DiffHunk::from_header(&self.lines[start].text)?;
+        for line in self.lines[start + 1..].iter().take_while(|line| line.kind != Kind::Hunk) {
+            hunk.lines.push(DiffLine {
+                kind: match line.kind {
+                    Kind::Added => LineKind::Added,
+                    Kind::Removed => LineKind::Removed,
+                    Kind::Note => LineKind::NoNewline,
+                    Kind::Context | Kind::Hunk => LineKind::Context,
+                },
+                text: line.text.to_string(),
+                old_number: line.old_number,
+                new_number: line.new_number,
+            });
+        }
+        Some(hunk)
     }
 
     pub fn max_number(&self) -> u32 {

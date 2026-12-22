@@ -227,7 +227,7 @@ fn finds_repositories_grouped_by_folder() {
 fn root_that_is_a_repository() {
     let root = temporary_folder();
     create(&root, &[".git", "sub/.git"]);
-    assert_eq!(scan(&root, 3), [DiscoveredRepo { path: root.to_path_buf(), group: None }]);
+    assert_eq!(scan(&root, 3), [DiscoveredRepo { path: root.to_path_buf(), group: None, main: None }]);
 }
 
 /// With several roots, each root's repositories stay in their own groups, prefixed with the root's name.

@@ -49,6 +49,8 @@ pub struct RunOptions<'a> {
     pub idle_timeout: Option<Duration>,
     /// Reading stops at this size, git is stopped and the output is marked `truncated` (never an error).
     pub max_output_bytes: Option<usize>,
+    /// Another index instead of the repository's own.
+    pub index: Option<&'a Path>,
     pub cancel: CancelToken,
 }
 
@@ -104,11 +106,20 @@ impl GitRunner {
     /// Runs `git <arguments>` in `directory`. An exit code other than 0 is an error, unless `allow_failure` is set.
     pub fn run(&self, arguments: &[&str], directory: &Path, options: RunOptions) -> Result<GitOutput, GitError> {
         let all: Vec<&str> = BASE_ARGUMENTS.iter().chain(options.globals).chain(arguments).copied().collect();
+        let mut environment = if options.offline { &self.offline_environment } else { &self.child_environment };
+        let with_index = options.index.map(|index| {
+            let mut environment = Environment::clone(environment);
+            environment.set("GIT_INDEX_FILE", index);
+            Arc::new(environment)
+        });
+        if let Some(with_index) = &with_index {
+            environment = with_index;
+        }
         let process = ChildProcess {
             executable: &self.executable,
             arguments: &all,
             directory,
-            environment: if options.offline { &self.offline_environment } else { &self.child_environment },
+            environment,
             input: options.input,
         };
         let limits = Limits {

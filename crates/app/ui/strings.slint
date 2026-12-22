@@ -1,5 +1,5 @@
 // Texts that the app's code shows: they are translated here, with everything else.
-import { Action, GroupAction } from "state.slint";
+import { Action, AgentState, AgeUnit, ConnectionProblem, GroupAction, RestoreReason } from "state.slint";
 
 export global Strings {
     pure public function committed() -> string { @tr("Committed") }
@@ -63,6 +63,11 @@ export global Strings {
             : action == Action.open-terminal ? @tr("Open in {}", terminal)
             : action == Action.show-in-files ? @tr("Show in Folder") : action == Action.open-web ? @tr("Open in Browser")
             : action == Action.create-pull-request ? @tr("Create Pull Request")
+            : action == Action.open-pull-request ? @tr("Open the Pull Request")
+            : action == Action.review-branch ? @tr("Review the Whole Branch")
+            : action == Action.new-worktree ? @tr("New Worktree…")
+            : action == Action.remove-worktree ? @tr("Delete Worktree…")
+            : action == Action.restore-points ? @tr("Restore Points…")
             : action == Action.fetch-all ? @tr("Fetch All Repositories") : @tr("Look for Repositories Again")
     }
     pure public function pending(count: int) -> string {
@@ -87,7 +92,104 @@ export global Strings {
     pure public function discard-several(count: int) -> string {
         @tr("Discard changes in {n} file?" | "Discard changes in {n} files?" % count)
     }
-    pure public function discard-message() -> string { @tr("This can't be undone. New files will be deleted.") }
+    pure public function discard-hunk() -> string { @tr("Discard this block?") }
+    pure public function discard-message(files: bool) -> string {
+        @tr("A restore point is saved first, so you can undo it.") + (files ? " " + @tr("New files will be deleted.") : "")
+    }
+    pure public function discarded() -> string { @tr("Changes discarded") }
+    pure public function undo() -> string { @tr("Undo") }
+    pure public function too-big-to-save() -> string {
+        @tr("These files are over 100 MB. They are not saved in the restore point, so this can't be undone for them:")
+    }
+    pure public function nothing-to-save() -> string { @tr("There is nothing to save: everything is committed.") }
+    pure public function restored(count: int) -> string {
+        count == 0 ? @tr("The files are already like that") : @tr("{n} file restored" | "{n} files restored" % count)
+    }
+    pure public function not-restored(count: int) -> string {
+        @tr("{n} was not: there is a folder in its place" | "{n} were not: there are folders in their place" % count)
+    }
+    pure public function restore-reason(reason: RestoreReason) -> string {
+        reason == RestoreReason.discard ? @tr("Before discarding") : reason == RestoreReason.abort ? @tr("Before aborting")
+            : reason == RestoreReason.remove-worktree ? @tr("Before deleting a worktree")
+            : reason == RestoreReason.restore ? @tr("Before restoring another one") : @tr("Saved by you")
+    }
+    pure public function ago(unit: AgeUnit, age: int) -> string {
+        unit == AgeUnit.now ? @tr("now") : unit == AgeUnit.minutes ? @tr("{} min ago", age)
+            : unit == AgeUnit.hours ? @tr("{} h ago", age) : unit == AgeUnit.days ? @tr("{} d ago", age)
+            : unit == AgeUnit.weeks ? @tr("{} wk ago", age)
+            : unit == AgeUnit.months ? @tr("{n} mo ago" | "{n} mos ago" % age)
+            : unit == AgeUnit.years ? @tr("{n} yr ago" | "{n} yrs ago" % age) : ""
+    }
+
+    pure public function worktree-created(folder: string) -> string { @tr("Worktree created in {}", folder) }
+    pure public function worktree-removed() -> string { @tr("Worktree deleted") }
+    pure public function agent-is-there() -> string {
+        @tr("An agent is working in this worktree. End its session before deleting it.")
+    }
+    pure public function remove-worktree-question(name: string) -> string { @tr("Delete the worktree {}?", name) }
+    pure public function remove-worktree-message(folder: string, changes: int, branch: string) -> string {
+        @tr("The folder {} is deleted.", folder) + " "
+            + (changes > 0
+                ? @tr("Its {n} uncommitted file is saved in a restore point." | "Its {n} uncommitted files are saved in a restore point." % changes) + " "
+                : "")
+            + @tr("Files that git ignores, such as .env, are lost.")
+            + (branch == "" ? "" : " " + @tr("The branch {} and its commits stay.", branch))
+    }
+    pure public function remove-worktree() -> string { @tr("Delete Worktree") }
+    pure public function remove-worktree-and-branch() -> string { @tr("Delete It and Its Branch") }
+
+    // What the row of a repository says of its agent.
+    pure public function agent(name: string, state: AgentState, detail: string) -> string {
+        state == AgentState.working ? @tr("{} is working", name)
+            : state == AgentState.finished ? @tr("{} has finished", name)
+            : detail == "" ? @tr("{} is waiting for you", name) : @tr("{0} asks to use {1}", name, detail)
+    }
+    pure public function changed-while-reviewing() -> string {
+        @tr("Not marked: the file changed while you were looking at it.")
+    }
+    pure public function comments-copied() -> string { @tr("Comments copied. Paste them to your agent.") }
+    pure public function comments-sent() -> string { @tr("Sent: the agent goes on with your comments") }
+    pure public function comments-when-finished() -> string {
+        @tr("The agent gets your comments when it finishes what it is doing")
+    }
+    pure public function comments-with-next-message() -> string {
+        @tr("The agent gets your comments with the next message that you write to it in this folder")
+    }
+    pure public function clear-comments() -> string { @tr("Delete All") }
+    pure public function clear-comments-question(open: int) -> string {
+        @tr("Delete the comments? {n} is not resolved." | "Delete the comments? {n} are not resolved." % open)
+    }
+    pure public function no-agent-connected() -> string { @tr("No Agent Is Connected") }
+    pure public function no-agent-connected-message() -> string {
+        @tr("Connect Claude Code or Codex in Settings to send them your comments. With any other agent, copy them as a prompt.")
+    }
+    pure public function open-settings() -> string { @tr("Open Settings") }
+    pure public function connect(connects: bool) -> string { connects ? @tr("Connect") : @tr("Disconnect") }
+    pure public function connect-question(agent: string, connects: bool) -> string {
+        connects ? @tr("Connect {}?", agent) : @tr("Disconnect {}?", agent)
+    }
+    pure public function connect-message(agent: string, file: string, copy: string, connects: bool) -> string {
+        (connects
+            ? @tr("This is added to {}, next to what you have there, and an MCP server called giteneitor is registered. {} will tell Giteneitor when it works, finishes or needs you, and will receive your comments. Nothing leaves this computer.", file, agent)
+            : @tr("What Giteneitor added to {} is removed, and so is its MCP server.", file))
+            + " " + @tr("A copy of the current file is kept in {}.", copy)
+    }
+    pure public function connected(agent: string, connects: bool, needs-trust: bool) -> string {
+        !connects ? @tr("{} disconnected", agent)
+            : needs-trust ? @tr("{} connected. Type /hooks in it once to trust the new hooks.", agent)
+            : @tr("{} connected. Sessions that are open now may need to be restarted.", agent)
+    }
+    pure public function server-problem(command: string, connects: bool) -> string {
+        connects
+            ? @tr("Its MCP server could not be registered, so the agent will not say what it did with each comment. In a terminal, run: {}", command)
+            : @tr("Its MCP server could not be removed. In a terminal, run: {}", command)
+    }
+    pure public function connection-problem(problem: ConnectionProblem) -> string {
+        problem == ConnectionProblem.temporary-place ? @tr("Move Giteneitor to your applications folder first: from where it is now, the agent could not find it later.")
+            : problem == ConnectionProblem.unreadable ? @tr("Nothing was changed: the agent's settings file could not be read. Check that it is valid JSON.")
+            : problem == ConnectionProblem.changed ? @tr("Nothing was changed: the agent's settings changed in the meantime. Try again.")
+            : @tr("The agent's settings could not be written.")
+    }
     pure public function not-discarded() -> string {
         @tr("Nothing was discarded: the files changed in the meantime. Check them and try again.")
     }

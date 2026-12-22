@@ -1,7 +1,8 @@
-import { AboutSlint, Button, ScrollView } from "std-widgets.slint";
+import { AboutSlint, Button, ListView, ScrollView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Dialog, ToastRow, ToastStyle, Toasts } from "state.slint";
-import { Icon, IconButton, KeyboardArea, Label, LinkButton } from "widgets.slint";
+import { Dialog, PointRow, RestorePoints, ToastRow, ToastStyle, Toasts } from "state.slint";
+import { Strings } from "strings.slint";
+import { Icon, IconButton, KeyboardArea, Label, LinkButton, Spinner } from "widgets.slint";
 
 component Toast inherits Rectangle {
     in property <ToastRow> toast;
@@ -223,6 +224,83 @@ export component AboutOverlay inherits Backdrop {
             HorizontalLayout {
                 alignment: center;
                 Button { text: @tr("Close"); clicked => { root.escaped(); } }
+            }
+        }
+    }
+}
+
+component PointView inherits Rectangle {
+    in property <PointRow> entry;
+    in property <int> index;
+    accessible-role: list-item;
+    accessible-label: title.text + ", " + details.text;
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 10px;
+        spacing: 10px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            title := Label { text: Strings.restore-reason(root.entry.reason) + " · " + Strings.ago(root.entry.age-unit, root.entry.age); }
+            details := Label {
+                text: root.entry.example
+                    + (root.entry.files > 1 ? " " + @tr("and {n} more" | "and {n} more" % root.entry.files - 1) : "")
+                    + (root.entry.branch == "" ? "" : " · " + root.entry.branch);
+                color: Theme.secondary;
+                font-size: Theme.small;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button { text: @tr("Restore"); clicked => { RestorePoints.restore(root.index); } }
+        }
+    }
+}
+
+export component RestoreOverlay inherits Backdrop {
+    leaves-tab: true;
+    escaped => { RestorePoints.close(); }
+    clicked => { RestorePoints.close(); }
+    accessible-role: groupbox;
+    accessible-label: @tr("Restore Points");
+    Card {
+        width: min(560px, root.width - 40px);
+        height: min(480px, root.height - 40px);
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+            Text { text: @tr("Restore Points"); color: Theme.text; font-size: 15px; font-weight: 700; }
+            Text {
+                text: @tr("Your uncommitted files are saved here before something discards them. The last 20 are kept, only on this computer. Restoring one saves first what it replaces.");
+                color: Theme.secondary;
+                font-size: Theme.font-size;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.background;
+                clip: true;
+                list := ListView {
+                    y: 4px;
+                    height: parent.height - 8px;
+                    for row[index] in RestorePoints.rows: PointView { height: 48px; entry: row; index: index; }
+                }
+                if RestorePoints.loading: Spinner { size: 18px; }
+                if !RestorePoints.loading && RestorePoints.rows.length == 0: Text {
+                    text: @tr("There are none yet");
+                    color: Theme.secondary;
+                    font-size: Theme.font-size;
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Button { text: @tr("Save One Now"); clicked => { RestorePoints.save(); } }
+                Rectangle { horizontal-stretch: 1; }
+                Button { text: @tr("Close"); clicked => { RestorePoints.close(); } }
             }
         }
     }

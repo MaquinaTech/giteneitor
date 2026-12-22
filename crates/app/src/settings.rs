@@ -1,6 +1,6 @@
 //! What is kept between launches: the preferences, the window's layout and a cache of the last state.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,6 +30,10 @@ pub struct Settings {
     pub auto_fetch_minutes: u32,
     /// An icon in the menu bar or in the system tray.
     pub show_menu_bar_extra: bool,
+    /// Asks GitHub once a day for the versions of the app.
+    pub check_for_updates: bool,
+    /// Asks GitHub's own program (`gh`), if it is installed.
+    pub show_pull_requests: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_app_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,6 +57,8 @@ impl Default for Settings {
             fetch_before_merge: true,
             auto_fetch_minutes: 0,
             show_menu_bar_extra: false,
+            check_for_updates: true,
+            show_pull_requests: true,
             editor_app_path: None,
             terminal_app_path: None,
             commit_history: Vec::new(),
@@ -172,12 +178,19 @@ pub struct Cache {
     pub repos: Vec<CachedRepo>,
     /// The part of the login shell's environment that is safe to store.
     pub environment: BTreeMap<String, String>,
+    /// The agents' sessions that ended while the user was looking, and when.
+    pub seen_sessions: HashMap<String, u64>,
+    /// When the versions of the app were last asked for (milliseconds since 1970), and the newest one.
+    pub versions_asked: u64,
+    pub newest_version: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct CachedRepo {
     pub path: PathBuf,
     pub group: Option<String>,
+    #[serde(default)]
+    pub main: Option<PathBuf>,
     pub status: Option<RepoStatus>,
     pub operation: Option<Operation>,
 }
@@ -254,7 +267,8 @@ pub fn write(file: &Path, value: &impl Serialize) -> io::Result<()> {
     if let Some(folder) = file.parent() {
         fs::create_dir_all(folder)?;
     }
-    let temporary = file.with_extension("json.new");
+    // Several processes may write the same one.
+    let temporary = file.with_extension(format!("json.{}.new", std::process::id()));
     fs::write(&temporary, serde_json::to_vec_pretty(value)?)?;
     fs::rename(temporary, file)
 }

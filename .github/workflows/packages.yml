@@ -1,5 +1,8 @@
 # Builds the installers, then installs each of them on a clean machine and opens the app. It publishes nothing: they are
 # kept as artifacts of the run.
+#
+# They are signed only if the repository has the secrets for it (see packaging/README.md). Without them, which is also
+# the case of pull requests from forks, they are built as before: ad hoc on macOS and unsigned on Windows.
 name: Packages
 
 on:
@@ -83,6 +86,10 @@ jobs:
   windows:
     runs-on: windows-2025
     timeout-minutes: 40
+    env:
+      # A secret cannot be read in an if: only whether it exists is kept here.
+      HAS_PFX: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 != '' && secrets.WINDOWS_SIGN_PFX_PASSWORD != '' }}
+      HAS_AZURE: ${{ secrets.AZURE_TENANT_ID != '' && secrets.AZURE_CLIENT_ID != '' && secrets.AZURE_CLIENT_SECRET != '' && secrets.AZURE_SIGNING_ENDPOINT != '' && secrets.AZURE_SIGNING_ACCOUNT != '' && secrets.AZURE_SIGNING_PROFILE != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,11 +101,67 @@ jobs:
           DUMPBIN="$("$(cygpath "$PROGRAMFILES (x86)")/Microsoft Visual Studio/Installer/vswhere.exe" -latest -find '**/Hostx64/x64/dumpbin.exe' | head -1)"
           "$DUMPBIN" -nologo -dependents target/release/giteneitor.exe | grep -i '\.dll' | tee libraries.txt
           ! grep -i 'vcruntime\|msvcp\|api-ms-win-crt' libraries.txt
+      - name: Signing with a certificate
+        if: env.HAS_PFX == 'true'
+        env:
+          PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+        run: |
+          echo "$PFX_BASE64" | base64 -d > "$RUNNER_TEMP/sign.pfx"
+          {
+            echo "GITENEITOR_SIGN_PFX=$(cygpath -w "$RUNNER_TEMP/sign.pfx")"
+            echo "GITENEITOR_SIGN_PFX_PASSWORD=$PFX_PASSWORD"
+          } >> "$GITHUB_ENV"
+          echo "SIGNING=1" >> "$GITHUB_ENV"
+      - name: Signing with Azure Artifact Signing
+        if: env.HAS_PFX != 'true' && env.HAS_AZURE == 'true'
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: |
+          # The tools that the documentation asks for: a recent signtool and the plugin of the service.
+          nuget install Microsoft.Windows.SDK.BuildTools -x -OutputDirectory "$RUNNER_TEMP/sign" > /dev/null
+          nuget install Microsoft.ArtifactSigning.Client -x -OutputDirectory "$RUNNER_TEMP/sign" > /dev/null
+          SIGNTOOL="$(find "$RUNNER_TEMP/sign/Microsoft.Windows.SDK.BuildTools" -path '*x64/signtool.exe' | sort | tail -1)"
+          DLIB="$RUNNER_TEMP/sign/Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll"
+          test -f "$SIGNTOOL" && test -f "$DLIB"
+          printf '{"Endpoint":"%s","CodeSigningAccountName":"%s","CertificateProfileName":"%s"}\n' \
+            "$AZURE_SIGNING_ENDPOINT" "$AZURE_SIGNING_ACCOUNT" "$AZURE_SIGNING_PROFILE" > "$RUNNER_TEMP/sign/metadata.json"
+          {
+            echo "GITENEITOR_SIGNTOOL=$(cygpath -w "$SIGNTOOL")"
+            echo "GITENEITOR_SIGN_DLIB=$(cygpath -w "$DLIB")"
+            echo "GITENEITOR_SIGN_METADATA=$(cygpath -w "$RUNNER_TEMP/sign/metadata.json")"
+            echo "AZURE_TENANT_ID=$TENANT_ID"
+            echo "AZURE_CLIENT_ID=$CLIENT_ID"
+            echo "AZURE_CLIENT_SECRET=$CLIENT_SECRET"
+          } >> "$GITHUB_ENV"
+          echo "SIGNING=1" >> "$GITHUB_ENV"
       - name: Installer
         run: |
           VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | head -1)"
-          "$(cygpath "$PROGRAMFILES (x86)")/Inno Setup 6/ISCC.exe" -Qp "-DVersion=$VERSION" 'packaging\windows\giteneitor.iss'
+          OPTIONS=()
+          if [[ -n "${SIGNING:-}" ]]; then
+            SCRIPT="$(cygpath -w "$PWD/scripts/sign-windows.ps1")"
+            # $f and $q are for Inno Setup, not for the shell.
+            OPTIONS=(-DSign "-Sgiteneitor=powershell.exe -NoProfile -ExecutionPolicy Bypass -File \$q$SCRIPT\$q \$f")
+          fi
+          "$(cygpath "$PROGRAMFILES (x86)")/Inno Setup 6/ISCC.exe" -Qp "-DVersion=$VERSION" "${OPTIONS[@]}" 'packaging\windows\giteneitor.iss'
           ls -lh target/packages
+      - name: The installer is signed
+        if: env.SIGNING == '1'
+        shell: pwsh
+        run: |
+          $signature = Get-AuthenticodeSignature (Get-ChildItem target/packages/*-setup.exe)
+          $signature.Status
+          $signature.SignerCertificate.Subject
+          if ($signature.Status -ne 'Valid') { throw 'The signature of the installer is not valid.' }
+      - name: Remove the certificate
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/sign.pfx" "$RUNNER_TEMP/sign"
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -130,13 +193,51 @@ jobs:
   macos:
     runs-on: macos-26
     timeout-minutes: 40
+    env:
+      HAS_SIGN: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 != '' && secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           fetch-depth: 0 # the build number is the number of commits
       - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Signing keys
+        if: env.HAS_SIGN == 'true'
+        env:
+          CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          # A keychain only for this run: it is deleted at the end.
+          KEYCHAIN="$RUNNER_TEMP/giteneitor-signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$CERTIFICATE_P12_BASE64" | base64 -d > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          test -n "$IDENTITY" || { echo "There is no Developer ID Application identity in the certificate." >&2; exit 1; }
+          echo "GITENEITOR_SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          if [[ -n "$NOTARY_KEY_P8_BASE64" && -n "$NOTARY_KEY_ID" && -n "$NOTARY_ISSUER" ]]; then
+            echo "$NOTARY_KEY_P8_BASE64" | base64 -d > "$RUNNER_TEMP/notary.p8"
+            xcrun notarytool store-credentials giteneitor-notary --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" \
+              --issuer "$NOTARY_ISSUER" --keychain "$KEYCHAIN" > /dev/null
+            rm -f "$RUNNER_TEMP/notary.p8"
+            echo "GITENEITOR_NOTARY_PROFILE=giteneitor-notary" >> "$GITHUB_ENV"
+          fi
       - run: ./scripts/package-macos.sh
+      - name: Delete the keychain
+        if: always() && env.KEYCHAIN != ''
+        run: |
+          security delete-keychain "$KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8"
       - uses: actions/upload-artifact@v4
         with:
           name: macos
@@ -152,6 +253,8 @@ jobs:
         os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    env:
+      NOTARIZED: ${{ secrets.APPLE_NOTARY_KEY_P8_BASE64 != '' && secrets.APPLE_NOTARY_KEY_ID != '' && secrets.APPLE_NOTARY_ISSUER != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -165,6 +268,11 @@ jobs:
           cp -R /tmp/giteneitor/Giteneitor.app /Applications/
           hdiutil detach -quiet /tmp/giteneitor
           codesign --verify --strict /Applications/Giteneitor.app
+          # If it was signed with a Developer ID, Apple's own checks must pass too.
+          if grep -q 'Authority=Developer ID Application' <<<"$(codesign -dvv /Applications/Giteneitor.app 2>&1)"; then
+            spctl --assess --type execute --verbose /Applications/Giteneitor.app
+            if [[ "$NOTARIZED" == 'true' ]]; then xcrun stapler validate packages/*.dmg; fi
+          fi
           lipo -archs /Applications/Giteneitor.app/Contents/MacOS/Giteneitor
           ./scripts/try-package.sh /Applications/Giteneitor.app/Contents/MacOS/Giteneitor "$PWD/pictures/${{ matrix.os }}.png"
       - uses: actions/upload-artifact@v4

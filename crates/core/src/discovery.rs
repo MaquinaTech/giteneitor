@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
-use crate::paths;
+use crate::{linked_worktrees, paths};
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DiscoveredRepo {
@@ -9,6 +9,8 @@ pub struct DiscoveredRepo {
     /// Folder that groups it, relative to the root (`frontend`, `external`…). `None` if it hangs from the root (or is
     /// the root itself).
     pub group: Option<String>,
+    /// The repository that it is a linked worktree of, if that one was found too.
+    pub main: Option<PathBuf>,
 }
 
 impl DiscoveredRepo {
@@ -24,7 +26,7 @@ const SKIPPED_FOLDERS: [&str; 7] = ["node_modules", "Pods", "DerivedData", "buil
 /// macOS packages: folders the user sees as a file.
 const PACKAGES: [&str; 5] = ["app", "bundle", "framework", "photoslibrary", "xcodeproj"];
 
-/// Repositories under every root, each once. With more than one root, groups start with the root folder's name
+/// Repositories under every root, each once, and right after each one its linked worktrees, wherever they are. With more than one root, groups start with the root folder's name
 /// (`Developer`, `GitHub/frontend`) so that repositories of different roots never share a group; with a single root
 /// they are relative to it, as in [`scan`]. A root that is itself a repository has no group.
 pub fn scan_roots(roots: &[PathBuf], max_depth: usize) -> Vec<DiscoveredRepo> {
@@ -45,7 +47,32 @@ pub fn scan_roots(roots: &[PathBuf], max_depth: usize) -> Vec<DiscoveredRepo> {
             found.push(repo);
         }
     }
-    found
+    with_worktrees(found)
+}
+
+/// Agents keep their worktrees in hidden folders, inside the repository or in the user's: git knows where they are.
+fn with_worktrees(found: Vec<DiscoveredRepo>) -> Vec<DiscoveredRepo> {
+    let mut known: HashMap<PathBuf, PathBuf> =
+        found.iter().map(|repo| (paths::real_path(&repo.path), repo.path.clone())).collect();
+    let mut worktrees: HashMap<PathBuf, Vec<DiscoveredRepo>> = HashMap::new();
+    let mut linked = HashSet::new();
+    for repo in &found {
+        for path in linked_worktrees(&repo.path) {
+            // One that was also found by itself keeps the path that it was found with.
+            let path = known.remove(&paths::real_path(&path)).unwrap_or(path);
+            if linked.insert(path.clone()) {
+                let worktree = DiscoveredRepo { path, group: repo.group.clone(), main: Some(repo.path.clone()) };
+                worktrees.entry(repo.path.clone()).or_default().push(worktree);
+            }
+        }
+    }
+    let alone = found.into_iter().filter(|repo| !linked.contains(&repo.path));
+    alone
+        .flat_map(|repo| {
+            let own = worktrees.remove(&repo.path).unwrap_or_default();
+            std::iter::once(repo).chain(own)
+        })
+        .collect()
 }
 
 /// The name that prefixes each root's groups: its folder name, with as many parent folders as needed to tell apart
@@ -92,7 +119,7 @@ fn root_labels(roots: &[PathBuf]) -> Vec<String> {
 pub fn scan(root: &Path, max_depth: usize) -> Vec<DiscoveredRepo> {
     let root = paths::normalize(root);
     if is_repository(&root) {
-        return vec![DiscoveredRepo { path: root, group: None }];
+        return vec![DiscoveredRepo { path: root, group: None, main: None }];
     }
     let mut found = Vec::new();
     visit_children(&root, &mut Vec::new(), max_depth, &mut found);
@@ -120,7 +147,7 @@ fn visit_children(folder: &Path, parents: &mut Vec<String>, max_depth: usize, fo
         let name = file_name(&path);
         if is_repository(&path) {
             let group = (!parents.is_empty()).then(|| parents.join("/"));
-            found.push(DiscoveredRepo { path, group });
+            found.push(DiscoveredRepo { path, group, main: None });
         } else if !SKIPPED_FOLDERS.contains(&name.as_str()) && !is_package(&path) {
             parents.push(name);
             visit_children(&path, parents, max_depth, found);

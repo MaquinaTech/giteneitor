@@ -1,21 +1,22 @@
 import { Button, ScrollView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Activity, Branches, Operation, Page, Repo, Sidebar } from "state.slint";
+import { Action, Actions, Activity, Branches, ChecksState, Operation, Page, PullRequestState, Repo, Sidebar } from "state.slint";
 import { Hint, Icon, IconButton, Label, Pill, Spinner, Splitter, SyncBadge } from "widgets.slint";
 import { ChangesColumn } from "changes.slint";
 import { GroupView } from "group.slint";
 import { DetailPane } from "diff.slint";
 
-// The current branch, which opens the list of branches.
+// The current branch, which opens the list of branches, and its pull request, which opens its page.
 component PillButton inherits Rectangle {
     in property <image> icon;
     in property <string> text;
     in property <string> label;
+    in property <color> tint: Theme.text;
     callback clicked;
     height: 28px;
     horizontal-stretch: 0;
     border-radius: 14px;
-    background: area.pressed ? Theme.selection : area.has-hover ? Theme.text.with-alpha(0.17) : Theme.text.with-alpha(0.1);
+    background: area.pressed ? Theme.selection : area.has-hover ? tint.with-alpha(0.17) : tint.with-alpha(0.1);
     border-width: focus.has-focus ? 2px : 0px;
     border-color: Theme.accent;
     accessible-role: button;
@@ -36,9 +37,34 @@ component PillButton inherits Rectangle {
         padding-left: 10px;
         padding-right: 12px;
         spacing: 6px;
-        VerticalLayout { alignment: center; Icon { source: root.icon; size: 12px; tint: Theme.text; } }
-        Label { text: root.text; font-size: 12px; font-weight: 600; max-width: 260px; }
+        VerticalLayout { alignment: center; Icon { source: root.icon; size: 12px; tint: root.tint; } }
+        Label { text: root.text; color: root.tint; font-size: 12px; font-weight: 600; max-width: 260px; }
     }
+    Tooltip { text: @markdown("\{root.label}"); }
+}
+
+component PullRequestPill inherits PillButton {
+    property <bool> is-over: Repo.pull-request == PullRequestState.merged || Repo.pull-request == PullRequestState.closed;
+    property <string> state: Repo.pull-request == PullRequestState.merged ? @tr("merged")
+        : Repo.pull-request == PullRequestState.closed ? @tr("closed")
+        : Repo.pull-request == PullRequestState.draft ? @tr("draft")
+        : Repo.pull-request == PullRequestState.approved ? @tr("approved")
+        : Repo.pull-request == PullRequestState.changes-requested ? @tr("changes requested") : @tr("open");
+    property <string> checks: is-over || Repo.checks == ChecksState.none ? ""
+        : Repo.checks == ChecksState.failed ? @tr("checks failed")
+        : Repo.checks == ChecksState.running ? @tr("checks running") : @tr("checks passed");
+    icon: is-over || Repo.checks == ChecksState.none ? Icons.pull-request
+        : Repo.checks == ChecksState.failed ? Icons.error
+        : Repo.checks == ChecksState.running ? Icons.clock : Icons.check-circle;
+    tint: Repo.pull-request == PullRequestState.merged ? Theme.behind
+        : Repo.pull-request == PullRequestState.closed ? Theme.removed
+        : Repo.checks == ChecksState.failed || Repo.pull-request == PullRequestState.changes-requested ? Theme.removed
+        : Repo.checks == ChecksState.running ? Theme.modified
+        : Repo.checks == ChecksState.passed || Repo.pull-request == PullRequestState.approved ? Theme.added : Theme.secondary;
+    text: "#" + Repo.pull-request-number;
+    label: @tr("Pull request") + " #" + Repo.pull-request-number + ", " + state + (checks == "" ? "" : ", " + checks)
+        + ": " + Repo.pull-request-title;
+    clicked => { Actions.run(Action.open-pull-request); }
 }
 
 component Toolbar inherits HorizontalLayout {
@@ -72,6 +98,9 @@ component Toolbar inherits HorizontalLayout {
                 : Repo.activity == Activity.aborting ? @tr("Aborting…")
                 : Repo.activity == Activity.switching ? @tr("Switching branch…")
                 : Repo.activity == Activity.creating-branch ? @tr("Creating branch…")
+                : Repo.activity == Activity.creating-worktree ? @tr("Creating worktree…")
+                : Repo.activity == Activity.removing-worktree ? @tr("Deleting worktree…")
+                : Repo.activity == Activity.restoring ? @tr("Restoring…") : Repo.activity == Activity.saving ? @tr("Saving…")
                 : Repo.activity == Activity.merging ? @tr("Merging…") : @tr("Continuing…");
         }
         VerticalLayout {
@@ -95,6 +124,11 @@ component Toolbar inherits HorizontalLayout {
             label: @tr("Branch {}: switch or create another", self.text);
             clicked => { Actions.run(Action.switch-branch); }
         }
+    }
+    if Repo.readable && Repo.pull-request != PullRequestState.none: VerticalLayout {
+        alignment: center;
+        padding-left: 2px;
+        PullRequestPill { }
     }
     if Repo.readable: Rectangle { width: 6px; }
     if Repo.readable: VerticalLayout {
@@ -141,6 +175,22 @@ component Toolbar inherits HorizontalLayout {
                     title: @tr("Create Pull Request");
                     enabled: Repo.can-create-pull-request;
                     activated => { Actions.run(Action.create-pull-request); }
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("New Worktree…");
+                    enabled: Repo.has-commits && !Repo.busy;
+                    activated => { Actions.run(Action.new-worktree); }
+                }
+                if Repo.worktree: MenuItem {
+                    title: @tr("Delete Worktree…");
+                    enabled: !Repo.busy;
+                    activated => { Actions.run(Action.remove-worktree); }
+                }
+                MenuItem {
+                    title: @tr("Restore Points…");
+                    enabled: Repo.readable;
+                    activated => { Actions.run(Action.restore-points); }
                 }
                 MenuSeparator { }
                 MenuItem {
@@ -270,6 +320,10 @@ component CleanView inherits Rectangle {
                 primary: Repo.behind == 0;
                 enabled: !Repo.busy;
                 clicked => { Actions.run(Action.push); }
+            }
+            if Repo.can-review: Button {
+                text: @tr("Review Branch");
+                clicked => { Actions.run(Action.review-branch); }
             }
             if Repo.can-merge: Button {
                 text: @tr("Merge Branch…");

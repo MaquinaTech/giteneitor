@@ -435,3 +435,21 @@ impl Backend {
         }
     }
 }
+
+/// Says when something changes in a folder that is not a repository.
+pub struct FolderWatcher(#[allow(dead_code)] RecommendedWatcher);
+
+impl FolderWatcher {
+    /// `None` if the system cannot do it.
+    pub fn start(folder: &Path, on_change: impl Fn() + Send + 'static) -> Option<Self> {
+        let mut watcher = notify::recommended_watcher(move |event: notify::Result<Event>| {
+            // On Linux reading a file is an event too.
+            if event.is_ok_and(|event| !event.kind.is_access()) {
+                on_change();
+            }
+        })
+        .ok()?;
+        watcher.watch(folder, notify::RecursiveMode::Recursive).ok()?;
+        Some(Self(watcher))
+    }
+}

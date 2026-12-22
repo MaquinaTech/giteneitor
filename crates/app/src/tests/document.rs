@@ -145,3 +145,28 @@ fn hidden_characters_are_shown() {
     assert_eq!(visible("a\nb\tc\u{2066}.txt"), "a<U+000A>b<U+0009>c<U+2066>.txt");
     assert_eq!(visible("a\u{3164}b\u{e0101}❤\u{fe0f}"), "a<U+3164>b<U+E0101>❤\u{fe0f}");
 }
+
+#[test]
+fn a_block_is_what_was_read() {
+    let text = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,3 +1,3 @@ fn a()\n one\n-two\n+2\n three\n\
+                @@ -9 +9 @@\n-nine\n+9\n\\ No newline at end of file\n";
+    let diff = giteneitor_core::parse_diff(text.as_bytes()).remove(0);
+    let document = Document::new(diff.clone());
+    for (number, hunk) in diff.hunks.iter().enumerate() {
+        assert_eq!(document.hunk(number).as_ref(), Some(hunk));
+    }
+    assert_eq!(document.hunk(2), None);
+}
+
+#[test]
+fn what_a_comment_is_about() {
+    let text = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,4 +1,3 @@\n one\n-two\n-2\n+new\n three\n";
+    let document = Document::new(giteneitor_core::parse_diff(text.as_bytes()).remove(0));
+    // The header, one, -two, -2, +new and three.
+    let place = |from, to| document.place(from, to).map(|place| (place.is_old, place.start, place.end, place.code));
+    assert_eq!(place(0, 0), None);
+    assert_eq!(place(1, 1), Some((false, 1, 1, "one".to_owned())));
+    assert_eq!(place(2, 3), Some((true, 2, 3, "two\n2".to_owned())));
+    assert_eq!(place(1, 5), Some((false, 1, 3, "one\nnew\nthree".to_owned())));
+    assert_eq!(place(9, 12), None);
+}

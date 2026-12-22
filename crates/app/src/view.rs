@@ -1,13 +1,19 @@
 //! Gives the state to the interface, and the interface's events to the state.
 
 use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use giteneitor_core::{Branch, ChangeKind, ConflictKind, FileChange, Operation as GitOperation};
+use giteneitor_core::{
+    Branch, ChangeKind, ConflictKind, FileChange, HunkAction as GitHunkAction, Operation as GitOperation,
+    RestoreReason as Reason, Reviewed,
+};
 use slint::{ComponentHandle, Global, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
+use crate::agents::connect::Connection;
+use crate::agents::{Agent, State};
 use crate::app::App;
 use crate::branches::{Choice, age};
 use crate::conflict::Conflict as OpenConflict;
@@ -21,6 +27,8 @@ use crate::ui::*;
 
 /// Files drawn per section: a huge untracked tree would otherwise make the list slow.
 pub const MAX_ROWS: usize = 2_000;
+/// Blocks with buttons. In a diff with more, nobody goes block by block.
+const MAX_HUNKS: usize = 200;
 /// Above this many lines the user is asked before drawing a diff.
 const MAX_LINES: usize = 50_000;
 
@@ -43,6 +51,8 @@ pub fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
 struct DiffModel {
     document: RefCell<Option<Arc<Document>>>,
     selection: Cell<Selection>,
+    /// The lines with comments.
+    commented: RefCell<HashSet<usize>>,
     notify: ModelNotify,
 }
 
@@ -71,6 +81,14 @@ impl DiffModel {
             }
         }
         !is_same
+    }
+
+    fn mark(&self, commented: HashSet<usize>) {
+        let old = self.commented.replace(commented);
+        let count = self.row_count();
+        for line in old.symmetric_difference(&self.commented.borrow()).filter(|line| **line < count) {
+            self.notify.row_changed(*line);
+        }
     }
 }
 
@@ -105,6 +123,7 @@ impl Model for DiffModel {
             unselected: selected.map(|(from, ..)| part(0, from)).unwrap_or_default(),
             selected: selected.map(|(from, to, _)| part(from, to)).unwrap_or_default(),
             selects_end: selected.is_some_and(|(.., goes_on)| goes_on),
+            commented: self.commented.borrow().contains(&index),
         })
     }
 
@@ -127,6 +146,11 @@ pub struct View {
     palette: Rc<VecModel<PaletteRow>>,
     suggestions: Rc<VecModel<SharedString>>,
     diff: Rc<DiffModel>,
+    hunks: Rc<VecModel<i32>>,
+    review: Rc<VecModel<ReviewRow>>,
+    comments: Rc<VecModel<CommentRow>>,
+    points: Rc<VecModel<PointRow>>,
+    agents: Rc<VecModel<AgentRow>>,
     conflict: Rc<VecModel<ConflictRow>>,
     /// The conflict that `conflict` has the rows of, and its version.
     drawn: RefCell<Option<(Rc<OpenConflict>, u32)>>,
@@ -149,6 +173,11 @@ impl View {
             palette: Rc::default(),
             suggestions: Rc::default(),
             diff: Rc::default(),
+            hunks: Rc::default(),
+            review: Rc::default(),
+            comments: Rc::default(),
+            points: Rc::default(),
+            agents: Rc::default(),
             conflict: Rc::default(),
             drawn: RefCell::default(),
             shown: RefCell::default(),
@@ -165,6 +194,11 @@ impl View {
         window.global::<Palette>().set_rows(ModelRc::from(view.palette.clone()));
         window.global::<Conflict>().set_rows(ModelRc::from(view.conflict.clone()));
         window.global::<Diff>().set_rows(ModelRc::from(view.diff.clone()));
+        window.global::<Diff>().set_hunks(ModelRc::from(view.hunks.clone()));
+        window.global::<Review>().set_rows(ModelRc::from(view.review.clone()));
+        window.global::<Comments>().set_rows(ModelRc::from(view.comments.clone()));
+        window.global::<RestorePoints>().set_rows(ModelRc::from(view.points.clone()));
+        window.global::<Preferences>().set_agents(ModelRc::from(view.agents.clone()));
         view
     }
 
@@ -176,15 +210,21 @@ impl View {
         self.render_group(app, &window);
         self.render_palette(app, &window);
         self.render_messages(app, &window);
+        self.render_points(app, &window);
         let repo = app.selected_repo();
         render_repo(app, repo.as_deref(), &window);
         self.render_branches(app, repo.as_deref(), &window);
         if let Some(repo) = repo {
-            self.render_changes(&repo, &window);
+            let shared = app.shared_files(&repo);
+            self.render_changes(&repo, &shared, &window);
+            self.render_review(&repo, &shared, &window);
+            self.render_comments(&repo, &window);
             self.render_commit(app, &repo, &window);
             self.render_diff(&repo, &window);
             self.render_conflict(&repo, &window);
         } else {
+            sync(&self.comments, Vec::new());
+            sync(&self.review, Vec::new());
             self.draw_conflict(None);
             self.diff.show(None, Selection::default());
         }
@@ -206,6 +246,20 @@ impl View {
         let name = |app: &Option<openers::App>| app.as_ref().map_or("–", |app| &app.name).into();
         ui.set_editor(name(&app.editor.borrow()));
         ui.set_terminal(name(&app.terminal.borrow()));
+        ui.set_check_for_updates(settings.check_for_updates);
+        ui.set_show_pull_requests(settings.show_pull_requests);
+        let connections = app.connections.borrow();
+        let row = |agent: Agent| AgentRow {
+            id: agent.id().into(),
+            name: agent.name().into(),
+            connection: match connections.get(&agent).copied().unwrap_or_default() {
+                Connection::Absent => AgentConnection::Absent,
+                Connection::Disconnected => AgentConnection::Disconnected,
+                Connection::Connected => AgentConnection::Connected,
+                Connection::Outdated => AgentConnection::Outdated,
+            },
+        };
+        sync(&self.agents, Agent::ALL.into_iter().map(row).collect());
         ui.set_custom_editor(settings.editor_app_path.is_some());
         ui.set_custom_terminal(settings.terminal_app_path.is_some());
     }
@@ -217,6 +271,23 @@ impl View {
         let mut rows = Vec::new();
         let repos = app.repos.borrow();
         if app.filter.borrow().trim().is_empty() {
+            // What waits for the user goes first, and what waits for a permission before the rest.
+            let state = |repo: &Rc<RepoModel>| app.agent_in(repo).map(|session| session.state);
+            for wanted in [State::Waiting, State::Finished] {
+                for repo in repos.iter().filter(|repo| state(repo) == Some(wanted)) {
+                    if rows.is_empty() {
+                        rows.push(header(SidebarRowKind::YourTurn, ""));
+                    }
+                    let row = sidebar_row(app, repo, false);
+                    // Away from its repository, a worktree says which one it is of.
+                    let main = repo.main.borrow().clone().and_then(|main| app.repo(&main));
+                    let name = match main {
+                        Some(main) => format!("{} · {}", visible(&main.name), row.name).into(),
+                        None => row.name.clone(),
+                    };
+                    rows.push(SidebarRow { turn: true, name, ..row });
+                }
+            }
             let settings = app.settings.borrow();
             let find = |path: &String| repos.iter().find(|repo| repo.path.as_os_str() == path.as_str());
             let favorites: Vec<&Rc<RepoModel>> = settings.favorites.iter().filter_map(find).collect();
@@ -258,8 +329,13 @@ impl View {
         }
         sync(&self.sidebar, rows);
         let sidebar = window.global::<Sidebar>();
-        sidebar.set_repositories(repos.len() as i32);
-        sidebar.set_with_changes(repos.iter().filter(|repo| repo.change_count() > 0).count() as i32);
+        // A repository and its worktrees count as one.
+        let families: BTreeSet<PathBuf> = repos.iter().map(|repo| repo.family()).collect();
+        let with_changes: BTreeSet<PathBuf> =
+            repos.iter().filter(|repo| repo.change_count() > 0).map(|repo| repo.family()).collect();
+        sidebar.set_repositories(families.len() as i32);
+        sidebar.set_with_changes(with_changes.len() as i32);
+        sidebar.set_new_version(app.new_version().unwrap_or_default().into());
         sidebar.set_scanning(app.is_scanning.get());
     }
 
@@ -401,7 +477,7 @@ impl View {
 
     // MARK: Changes
 
-    fn render_changes(&self, repo: &RepoModel, window: &MainWindow) {
+    fn render_changes(&self, repo: &RepoModel, shared: &BTreeMap<String, Vec<String>>, window: &MainWindow) {
         let status = repo.status();
         let selected = repo.selected.borrow();
         let is_selected =
@@ -441,6 +517,9 @@ impl View {
             };
             section(ChangeRowKind::Unstaged, unstaged, &mut status.unstaged().map(row));
         }
+        for row in rows.iter_mut().filter(|row| row.kind == ChangeRowKind::File) {
+            row.shared = shared_with(shared, &row.path);
+        }
         sync(&self.changes, rows);
 
         let count = selected.items.len();
@@ -452,6 +531,14 @@ impl View {
         changes.set_staged(staged as i32);
         changes.set_unstaged(unstaged as i32);
         changes.set_total(status.changes.len() as i32);
+        // Of what is on the list: the review has files that are already committed.
+        let is_listed =
+            |path: &String| repo.reviewing.get() || status.changes.iter().any(|change| change.path == *path);
+        let listed: Vec<&Vec<String>> =
+            shared.iter().filter(|(path, _)| is_listed(path)).map(|(_, names)| names).collect();
+        let names: BTreeSet<&str> = listed.iter().flat_map(|names| names.iter().map(String::as_str)).collect();
+        changes.set_shared(listed.len() as i32);
+        changes.set_shared_with(names.into_iter().collect::<Vec<_>>().join(", ").into());
         let any = |wanted: bool| chosen.iter().any(|(change, staged)| *staged == wanted && !change.is_conflicted());
         changes.set_can_stage(any(false));
         changes.set_can_unstage(any(true));
@@ -482,6 +569,101 @@ impl View {
         self.changes.iter().position(|row| is_item(&row)).map_or(-1, |index| index as i32)
     }
 
+    // MARK: Review
+
+    fn render_review(&self, repo: &RepoModel, shared: &BTreeMap<String, Vec<String>>, window: &MainWindow) {
+        let ui = window.global::<Review>();
+        ui.set_open(repo.reviewing.get());
+        let review = repo.review.borrow().clone().filter(|_| repo.reviewing.get());
+        ui.set_loading(review.is_none());
+        ui.set_error(repo.review_error.borrow().as_deref().unwrap_or_default().into());
+        ui.set_base(visible(&repo.review_base.borrow()).into());
+        let review = review.unwrap_or_default();
+        let state = |reviewed: Reviewed| match reviewed {
+            Reviewed::No => ReviewState::No,
+            Reviewed::Yes => ReviewState::Yes,
+            Reviewed::Changed => ReviewState::Changed,
+        };
+        let selected = repo.review_selected.borrow();
+        let row = |file: &giteneitor_core::ReviewFile| {
+            let kind = file.change.unstaged.unwrap_or(ChangeKind::Modified);
+            let row = file_row(&file.change, kind, StageState::Unstaged, false);
+            ReviewRow {
+                shared: shared_with(shared, &row.path),
+                selected: selected.as_ref() == Some(&file.change.path),
+                path: row.path,
+                name: row.name,
+                folder: row.folder,
+                original: row.original,
+                status: row.status,
+                reviewed: state(file.reviewed),
+            }
+        };
+        sync(&self.review, review.files.iter().take(MAX_ROWS).map(row).collect());
+        drop(selected);
+        ui.set_total(review.files.len() as i32);
+        ui.set_reviewed(review.files.iter().filter(|file| file.reviewed == Reviewed::Yes).count() as i32);
+        ui.set_commits(review.commits as i32);
+        ui.set_file(repo.reviewed_file().map_or(ReviewState::No, |file| state(file.reviewed)));
+        ui.set_since_review(repo.shows_since_review());
+    }
+
+    fn reviewed_path(&self, row: i32) -> Option<String> {
+        Some(self.review.row_data(usize::try_from(row).ok()?)?.path.into())
+    }
+
+    fn render_comments(&self, repo: &RepoModel, window: &MainWindow) {
+        let ui = window.global::<Comments>();
+        let (comments, answers) = (repo.comments.borrow(), repo.answers.borrow());
+        let row = |comment: &crate::agents::Comment| {
+            let answer = answers.get(&comment.id);
+            CommentRow {
+                id: comment.id.as_str().into(),
+                place: App::place_text(comment).into(),
+                text: comment.text.as_str().into(),
+                state: match answer {
+                    Some(answer) if answer.resolved => CommentState::Resolved,
+                    Some(answer) if answer.delivered => CommentState::Delivered,
+                    _ if comment.sent => CommentState::Sent,
+                    _ => CommentState::Draft,
+                },
+                answer: answer.map(|answer| answer.text.as_str().into()).unwrap_or_default(),
+            }
+        };
+        sync(&self.comments, comments.iter().map(row).collect());
+        ui.set_count(comments.len() as i32);
+        ui.set_drafts(comments.iter().filter(|comment| !comment.sent).count() as i32);
+        let composing = repo.composing.borrow();
+        ui.set_place(composing.as_ref().map(App::place_text).unwrap_or_default().into());
+        ui.set_composing(composing.is_some());
+    }
+
+    fn render_points(&self, app: &App, window: &MainWindow) {
+        let ui = window.global::<RestorePoints>();
+        let open = app.points.borrow();
+        let points = open.iter().flat_map(|open| &open.points);
+        let row = |point: &giteneitor_core::RestorePoint| {
+            let (age_unit, age) = age(point.created);
+            PointRow {
+                reason: match point.reason {
+                    Reason::Manual => RestoreReason::Manual,
+                    Reason::Discard => RestoreReason::Discard,
+                    Reason::Abort => RestoreReason::Abort,
+                    Reason::RemoveWorktree => RestoreReason::RemoveWorktree,
+                    Reason::Restore => RestoreReason::Restore,
+                },
+                age,
+                age_unit,
+                files: point.files as i32,
+                example: visible(&point.example).into(),
+                branch: visible(point.branch.as_deref().unwrap_or_default()).into(),
+            }
+        };
+        sync(&self.points, points.map(row).collect());
+        ui.set_loading(open.as_ref().is_some_and(|open| open.is_loading));
+        ui.set_open(open.is_some());
+    }
+
     // MARK: Commit
 
     fn render_commit(&self, app: &App, repo: &RepoModel, window: &MainWindow) {
@@ -507,10 +689,10 @@ impl View {
 
     fn render_diff(&self, repo: &RepoModel, window: &MainWindow) {
         let diff = window.global::<Diff>();
-        let selected = repo.selected_change();
+        let selected = repo.shown_change();
         let loaded = repo.loaded_diff();
         let detail = match (&selected, &*repo.diff.borrow()) {
-            (None, _) if repo.selected.borrow().items.len() > 1 => Detail::SeveralFiles,
+            (None, _) if !repo.reviewing.get() && repo.selected.borrow().items.len() > 1 => Detail::SeveralFiles,
             (None, _) => Detail::Nothing,
             (Some((change, _)), _) if change.is_directory() => Detail::NestedRepository,
             (_, DiffState::Conflict(_) | DiffState::WholeConflict) => Detail::Conflict,
@@ -569,12 +751,44 @@ impl View {
             diff.set_scroll_y(0.0);
             *self.shown.borrow_mut() = shown;
         }
+        // A new, deleted or renamed file goes whole. In a review, part of the block may be committed.
+        let kind = selected.as_ref().and_then(|(change, staged)| if *staged { change.staged } else { change.unstaged });
+        let has_actions = kind == Some(ChangeKind::Modified) && !repo.reviewing.get();
+        diff.set_hunk_actions(match &selected {
+            Some((_, staged)) if has_actions => {
+                if *staged {
+                    HunkActions::Staged
+                } else {
+                    HunkActions::Unstaged
+                }
+            }
+            _ => HunkActions::None,
+        });
         let selection = loaded.map(|loaded| loaded.selection.get()).unwrap_or_default();
         let document = document.filter(|_| detail == Detail::Lines);
+        let hunks = document.iter().flat_map(|document| document.hunks().take(MAX_HUNKS)).map(|line| line as i32);
+        sync(&self.hunks, hunks.filter(|_| has_actions).collect());
         if self.diff.show(document.clone(), selection) && diff.get_finding() {
             let found = document.map_or(0, |document| document.find(&diff.get_find_text()).len());
             diff.set_found_count(found as i32);
             diff.set_found_index(0);
+        }
+        self.mark_comments(repo, &diff);
+    }
+
+    /// Marks the lines with comments, and goes to those of the one that was clicked.
+    fn mark_comments(&self, repo: &RepoModel, diff: &Diff) {
+        let (Some(document), Some((change, _))) = (self.diff.document.borrow().clone(), repo.shown_change()) else {
+            return self.diff.mark(HashSet::new());
+        };
+        let comments = repo.comments.borrow();
+        let here = comments.iter().filter(|comment| comment.path == change.path);
+        self.diff.mark(here.flat_map(|comment| document.lines_of(comment)).collect());
+        let wanted = repo.wanted_line.borrow_mut().take_if(|wanted| wanted.path == change.path);
+        if let Some(line) = wanted.and_then(|wanted| document.lines_of(&wanted).next()) {
+            diff.set_found_line(line as i32);
+            diff.set_found_column(0);
+            diff.set_found_changes(diff.get_found_changes() + 1);
         }
     }
 
@@ -713,7 +927,7 @@ fn render_repo(app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
         Page::Error
     } else if !has_status {
         Page::Loading
-    } else if repo.status().is_clean() && repo.operation.get().is_none() {
+    } else if repo.status().is_clean() && repo.operation.get().is_none() && !repo.reviewing.get() {
         Page::Clean
     } else {
         Page::Changes
@@ -741,6 +955,13 @@ fn render_repo(app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
     ui.set_can_push(repo.can_push());
     ui.set_publishes(repo.push_publishes());
     ui.set_can_merge(repo.can_merge());
+    ui.set_can_review(repo.can_review());
+    ui.set_worktree(repo.is_worktree());
+    let found = repo.pull_request.borrow();
+    ui.set_pull_request(found.as_ref().map_or(PullRequestState::None, |found| found.state));
+    ui.set_checks(found.as_ref().map_or(ChecksState::None, |found| found.checks));
+    ui.set_pull_request_number(found.as_ref().map_or(0, |found| found.number));
+    ui.set_pull_request_title(found.as_ref().map(|found| visible(&found.title)).unwrap_or_default().into());
     ui.set_can_create_pull_request(repo.pull_request_url().is_some());
     ui.set_hosting(repo.hosting().map_or("", |hosting| hosting.name()).into());
 }
@@ -761,6 +982,7 @@ fn sidebar_row(app: &App, repo: &RepoModel, with_group: bool) -> SidebarRow {
     } else {
         BranchIcon::Branch
     };
+    let agent = app.agent_in(repo);
     SidebarRow {
         kind: SidebarRowKind::Repository,
         id: repo.path.to_string_lossy().as_ref().into(),
@@ -779,7 +1001,20 @@ fn sidebar_row(app: &App, repo: &RepoModel, with_group: bool) -> SidebarRow {
         selected: app.is_selected(&repo.path),
         favorite: app.is_favorite(repo),
         can_pull: repo.can_pull(),
+        worktree: repo.is_worktree(),
+        turn: false,
+        agent: agent.as_ref().map(|session| session.agent.name()).unwrap_or_default().into(),
+        agent_state: agent.as_ref().map_or(AgentState::None, |session| match session.state {
+            State::Working => AgentState::Working,
+            State::Finished => AgentState::Finished,
+            State::Waiting => AgentState::Waiting,
+        }),
+        agent_detail: agent.map(|session| visible(&session.detail)).unwrap_or_default().into(),
     }
+}
+
+fn shared_with(shared: &BTreeMap<String, Vec<String>>, path: &str) -> SharedString {
+    shared.get(path).map(|names| names.join(", ")).unwrap_or_default().into()
 }
 
 fn file_status(kind: ChangeKind) -> FileStatus {
@@ -807,6 +1042,7 @@ fn file_row(change: &FileChange, kind: ChangeKind, state: StageState, selected: 
         status: file_status(kind),
         state,
         selected,
+        shared: SharedString::new(),
     }
 }
 
@@ -999,6 +1235,106 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
         if let Some(loaded) = app.selected_repo().and_then(|repo| repo.loaded_diff()) {
             loaded.show_all.set(true);
             app.changed();
+        }
+    });
+
+    on!(Diff, on_select_line, |app, line, extend| {
+        if let Some(loaded) = app.selected_repo().and_then(|repo| repo.loaded_diff()) {
+            let document = &loaded.document;
+            let start = document.position(line, 0.0);
+            let selection = loaded.selection.get();
+            // From the first line that was pressed, whole, to this one, up or down.
+            let (first, last) = if extend { (selection.anchor.line, start.line) } else { (start.line, start.line) };
+            let whole = |line: usize| document.lines.get(line).map_or(0, |line| line.text.len());
+            let at = |line: usize, byte: usize| crate::document::Position { line, byte };
+            loaded.selection.set(if last < first {
+                Selection { anchor: at(first, whole(first)), focus: at(last, 0) }
+            } else {
+                Selection { anchor: at(first, 0), focus: at(last, whole(last)) }
+            });
+            app.view.diff.show(Some(document.clone()), loaded.selection.get());
+        }
+    });
+    on!(Diff, on_run_hunk, |app, number, action| {
+        if let Some(repo) = app.selected_repo() {
+            let action = match action {
+                HunkAction::Stage => GitHunkAction::Stage,
+                HunkAction::Unstage => GitHunkAction::Unstage,
+                HunkAction::Discard => GitHunkAction::Discard,
+            };
+            spawn(repo.act_on_hunk(number as usize, action));
+        }
+    });
+
+    /// Acts on the selected repository.
+    macro_rules! on_repo {
+        ($global:ident, $callback:ident, |$app:ident, $repo:ident $(, $argument:ident)*| $body:expr) => {
+            on!($global, $callback, |$app $(, $argument)*| {
+                if let Some($repo) = $app.selected_repo() {
+                    $body;
+                }
+            });
+        };
+    }
+    on_repo!(Review, on_select, |app, repo, row| repo.select_review(app.view.reviewed_path(row)));
+    on!(Review, on_move, |app, step| app.selected_repo().map_or(-1, |repo| repo.move_review(step)));
+    on_repo!(Review, on_toggle, |app, repo, row| repo.toggle_reviewed(app.view.reviewed_path(row)));
+    on_repo!(Review, on_mark_all, |_app, repo| repo.mark_all_reviewed());
+    on_repo!(Review, on_show_since_review, |_app, repo, since| repo.show_since_review(since));
+
+    /// Leaves a text in the box of the comments, ready to go on writing.
+    fn write_comment(app: &App, text: &str) {
+        if let Some(window) = app.window.upgrade() {
+            let ui = window.global::<Comments>();
+            ui.set_text(text.into());
+            ui.set_requests(ui.get_requests() + 1);
+        }
+    }
+    on_repo!(Comments, on_start, |app, repo| {
+        let is_open = repo.composing.borrow().is_some();
+        repo.start_comment();
+        // Another place for what is already being written keeps the text.
+        if !is_open && repo.composing.borrow().is_some() {
+            write_comment(app, "");
+        }
+    });
+    on_repo!(Comments, on_save, |app, repo| {
+        if let Some(window) = app.window.upgrade() {
+            repo.save_comment(&window.global::<Comments>().get_text());
+        }
+    });
+    on_repo!(Comments, on_cancel, |_app, repo| repo.cancel_comment());
+    on_repo!(Comments, on_show, |_app, repo, id| repo.show_comment(&id));
+    on_repo!(Comments, on_edit, |app, repo, id| {
+        if let Some(text) = repo.edit_comment(&id) {
+            write_comment(app, &text);
+        }
+    });
+    on_repo!(Comments, on_delete, |_app, repo, id| repo.delete_comment(&id));
+    on_repo!(Comments, on_copy, |_app, repo| repo.copy_comments());
+    on_repo!(Comments, on_send, |_app, repo| spawn(repo.send_comments()));
+    on_repo!(Comments, on_clear, |_app, repo| spawn(repo.clear_comments()));
+
+    on!(RestorePoints, on_restore, |app, row| app.restore_from_list(row as usize));
+    on!(RestorePoints, on_save, |app| app.save_restore_point());
+    on!(RestorePoints, on_close, |app| app.close_restore_points());
+
+    on!(Preferences, on_opened, |app| {
+        let app = app.clone();
+        spawn(async move { app.load_connections().await });
+    });
+    on!(Preferences, on_connect, |app, agent, connects| {
+        if let Some(agent) = Agent::from_id(&agent) {
+            spawn(app.clone().connect_agent(agent, connects));
+        }
+    });
+    on!(Preferences, on_set_check_for_updates, |app, check| {
+        app.update_settings(|settings| settings.check_for_updates = check);
+    });
+    on!(Preferences, on_set_show_pull_requests, |app, show| {
+        app.update_settings(|settings| settings.show_pull_requests = show);
+        if let Some(repo) = app.selected_repo() {
+            repo.load_pull_request();
         }
     });
 

@@ -1,0 +1,11 @@
+# Template: scripts/package-managers.sh fills it in from a published release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.28.0.schema.json
+
+PackageIdentifier: MaquinaTech.Giteneitor
+PackageVersion: @VERSION@
+PackageLocale: es-ES
+Publisher: MaquinaTech
+PackageName: Giteneitor
+ShortDescription: Un cliente de Git ligero, pensado para la era de los agentes de programación.
+ManifestType: locale
+ManifestVersion: 1.28.0

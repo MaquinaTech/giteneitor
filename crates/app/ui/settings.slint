@@ -1,6 +1,6 @@
 import { Button, CheckBox, ScrollView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Preferences } from "state.slint";
+import { Action, Actions, AgentConnection, AgentRow, Preferences } from "state.slint";
 import { ChoiceButton, Icon, IconButton, Label, TextField } from "widgets.slint";
 import { Backdrop, Card } from "overlays.slint";
 
@@ -53,7 +53,31 @@ component AppSetting inherits Setting {
     }
 }
 
+component AgentSetting inherits Setting {
+    in property <AgentRow> agent;
+    name: agent.name;
+    Label {
+        horizontal-stretch: 1;
+        text: root.agent.connection == AgentConnection.connected ? @tr("Connected")
+            : root.agent.connection == AgentConnection.outdated ? @tr("Connected to another copy of the app")
+            : root.agent.connection == AgentConnection.disconnected ? @tr("Not connected") : @tr("Not on this computer");
+        color: root.agent.connection == AgentConnection.connected ? Theme.added
+            : root.agent.connection == AgentConnection.outdated ? Theme.modified : Theme.secondary;
+    }
+    if root.agent.connection == AgentConnection.connected || root.agent.connection == AgentConnection.outdated: Button {
+        text: @tr("Disconnect…");
+        accessible-label: root.name + ": " + self.text;
+        clicked => { Preferences.connect(root.agent.id, false); }
+    }
+    if root.agent.connection == AgentConnection.disconnected || root.agent.connection == AgentConnection.outdated: Button {
+        text: @tr("Connect…");
+        accessible-label: root.name + ": " + self.text;
+        clicked => { Preferences.connect(root.agent.id, true); }
+    }
+}
+
 export component SettingsOverlay inherits Backdrop {
+    init => { Preferences.opened(); }
     callback close;
     leaves-tab: true;
     escaped => { root.close(); }
@@ -131,6 +155,15 @@ export component SettingsOverlay inherits Backdrop {
                     }
 
                     Rectangle { height: 6px; }
+                    Title { text: @tr("Coding Agents"); }
+                    Box {
+                        for agent in Preferences.agents: AgentSetting { agent: agent; }
+                        Note {
+                            text: @tr("A connected agent says when it works, finishes or needs you, and receives your comments. You see what is added to its settings before accepting it.");
+                        }
+                    }
+
+                    Rectangle { height: 6px; }
                     Title { text: @tr("Branches"); }
                     Box {
                         Setting {
@@ -183,6 +216,24 @@ export component SettingsOverlay inherits Backdrop {
                             }
                         }
                         Note { text: @tr("Automatic fetch only runs while the app is in front."); }
+                    }
+
+                    Rectangle { height: 6px; }
+                    Title { text: "GitHub"; }
+                    Box {
+                        CheckBox {
+                            text: @tr("Show the pull request of the branch and its checks");
+                            checked: Preferences.show-pull-requests;
+                            toggled => { Preferences.set-show-pull-requests(self.checked); }
+                        }
+                        Note { text: @tr("It asks GitHub's own program, gh, if you have it and are signed in."); }
+                        Rectangle { height: 1px; background: Theme.border; }
+                        CheckBox {
+                            text: @tr("Say when there is a new version of Giteneitor");
+                            checked: Preferences.check-for-updates;
+                            toggled => { Preferences.set-check-for-updates(self.checked); }
+                        }
+                        Note { text: @tr("Once a day it asks GitHub for the list of versions. It sends nothing about you."); }
                     }
 
                     Rectangle { height: 6px; }

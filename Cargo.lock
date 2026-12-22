@@ -1405,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "giteneitor"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "giteneitor-core",
  "i-slint-backend-testing",
@@ -1423,7 +1423,7 @@ dependencies = [
 
 [[package]]
 name = "giteneitor-core"
-version = "2.0.1"
+version = "2.1.0"
 dependencies = [
  "libc",
  "notify",
@@ -3899,6 +3899,8 @@ version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",

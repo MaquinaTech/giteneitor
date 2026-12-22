@@ -1,0 +1,21 @@
+# Template: scripts/package-managers.sh fills it in from a published release.
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
+
+PackageIdentifier: MaquinaTech.Giteneitor
+PackageVersion: @VERSION@
+PackageLocale: en-US
+Publisher: MaquinaTech
+PublisherUrl: https://github.com/MaquinaTech
+PublisherSupportUrl: https://github.com/MaquinaTech/giteneitor/issues
+PackageName: Giteneitor
+PackageUrl: https://giteneitor.vercel.app
+License: MIT
+LicenseUrl: https://github.com/MaquinaTech/giteneitor/blob/main/LICENSE
+ShortDescription: A featherweight Git client built for the age of coding agents.
+Tags:
+  - git
+  - git-client
+  - developer-tools
+  - ai-agents
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

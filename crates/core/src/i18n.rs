@@ -101,4 +101,35 @@ pub(crate) const TRANSLATIONS: &[(&str, &str)] = &[
     ("Not pushed: the current branch is no longer {}.", "No se ha subido nada: la rama actual ya no es {}."),
     ("There is no operation in progress.", "No hay ninguna operación en curso."),
     ("Not deleted because they are nested repositories: {}", "No se han borrado porque son repositorios anidados: {}"),
+    ("That restore point does not exist any more.", "Ese punto de restauración ya no existe."),
+    (
+        "The worktree was deleted, but the branch {} stays: it has commits that are not merged.",
+        "El worktree se ha borrado, pero la rama {} se queda: tiene commits sin fusionar.",
+    ),
+    ("Not deleted: the worktree is locked. {}", "No se ha borrado: el worktree está bloqueado. {}"),
+    (
+        "Not deleted: the worktree has changed. Check it and try again.",
+        "No se ha borrado: el worktree ha cambiado. Revísalo y vuelve a intentarlo.",
+    ),
+    (
+        "Not deleted because of its nested repositories: {}",
+        "No se ha borrado porque contiene repositorios anidados: {}",
+    ),
+    ("Not deleted because of its submodules: {}", "No se ha borrado porque contiene submódulos: {}"),
+    (
+        "Not deleted: {} has changes that git was told to ignore (skip-worktree or assume-unchanged).",
+        "No se ha borrado: {} tiene cambios que git tiene orden de ignorar (skip-worktree o assume-unchanged).",
+    ),
+    (
+        "Not deleted: it has commits that are in no branch. Create a branch there first.",
+        "No se ha borrado: tiene commits que no están en ninguna rama. Crea antes una rama en él.",
+    ),
+    (
+        "Nothing was done: git cannot save {}. Rename it or move it and try again.",
+        "No se ha hecho nada: git no puede guardar {}. Cámbiale el nombre o muévelo e inténtalo otra vez.",
+    ),
+    (
+        "Nothing was done: the file has changed. Check it and try again.",
+        "No se ha hecho nada: el archivo ha cambiado. Revísalo y vuelve a intentarlo.",
+    ),
 ];

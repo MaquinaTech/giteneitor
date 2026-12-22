@@ -1,9 +1,10 @@
 import { Button, ListView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
 import {
-    Action, Actions, ChangeRow, ChangeRowKind, Changes, Commit, FileAction, FileStatus, Focus, FocusArea, Operation, Repo, StageState,
+    Action, Actions, ChangeRow, ChangeRowKind, Changes, Commit, FileAction, FileStatus, Focus, FocusArea, Operation, Repo, Review, ReviewRow, ReviewState,
+    StageState,
 } from "state.slint";
-import { CountBadge, Icon, IconButton, Label, LinkButton, StatusBadge, Styles, TextArea } from "widgets.slint";
+import { ChoiceButton, CountBadge, Icon, IconButton, Label, LinkButton, Spinner, StatusBadge, Styles, TextArea } from "widgets.slint";
 
 component SectionHeader inherits HorizontalLayout {
     in property <ChangeRow> entry;
@@ -44,6 +45,30 @@ component SectionHeader inherits HorizontalLayout {
     }
 }
 
+// The name of a file, its folder and whether somebody else is changing it.
+component FileName inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> folder;
+    in property <string> original;
+    in property <string> shared;
+    spacing: 8px;
+    VerticalLayout {
+        alignment: center;
+        spacing: 1px;
+        horizontal-stretch: 1;
+        Label { text: root.name; }
+        if root.original != "" || root.folder != "": Label {
+            text: root.original != "" ? @tr("from {}", root.original) : root.folder;
+            color: Theme.secondary;
+            font-size: Theme.small;
+        }
+    }
+    if root.shared != "": VerticalLayout {
+        alignment: center;
+        Icon { source: Icons.files; size: 13px; tint: Theme.modified; }
+    }
+}
+
 component FileRow inherits Rectangle {
     in property <ChangeRow> entry;
     callback pressed(extend: bool, toggle: bool);
@@ -53,7 +78,8 @@ component FileRow inherits Rectangle {
     accessible-role: list-item;
     accessible-item-selectable: true;
     accessible-item-selected: entry.selected;
-    accessible-label: entry.path + ", " + Styles.status-name(entry.status) + ", " + stage.accessible-label;
+    accessible-label: entry.path + ", " + Styles.status-name(entry.status) + ", " + stage.accessible-label
+        + (entry.shared == "" ? "" : ", " + @tr("also changed in {}", entry.shared));
     accessible-action-default => { root.pressed(false, false); }
 
     area := TouchArea {
@@ -104,17 +130,210 @@ component FileRow inherits Rectangle {
                 alignment: center;
                 StatusBadge { status: root.entry.status; }
             }
+            FileName {
+                horizontal-stretch: 1;
+                name: root.entry.name;
+                folder: root.entry.folder;
+                original: root.entry.original;
+                shared: root.entry.shared;
+            }
+        }
+    }
+}
+
+// A file of the whole branch: the box says whether the user has already seen it.
+component ReviewFileRow inherits Rectangle {
+    in property <ReviewRow> entry;
+    callback pressed;
+    callback toggled;
+
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: entry.selected;
+    accessible-label: entry.path + ", " + Styles.status-name(entry.status) + ", " + mark.accessible-label
+        + (entry.shared == "" ? "" : ", " + @tr("also changed in {}", entry.shared));
+    accessible-action-default => { root.pressed(); }
+
+    area := TouchArea {
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) { root.pressed(); }
+        }
+        double-clicked => { root.toggled(); }
+    }
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        y: 1px;
+        height: parent.height - 2px;
+        border-radius: 8px;
+        background: root.entry.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 8px;
+            mark := Rectangle {
+                width: 18px;
+                accessible-role: checkbox;
+                accessible-checked: root.entry.reviewed == ReviewState.yes;
+                accessible-label: root.entry.reviewed == ReviewState.yes ? @tr("Reviewed")
+                    : root.entry.reviewed == ReviewState.changed ? @tr("Changed since you reviewed it") : @tr("Not reviewed");
+                accessible-action-default => { root.toggled(); }
+                Icon {
+                    source: root.entry.reviewed == ReviewState.yes ? Icons.check-circle
+                        : root.entry.reviewed == ReviewState.changed ? Icons.circle-half : Icons.circle;
+                    size: 16px;
+                    tint: root.entry.reviewed == ReviewState.yes ? Theme.added
+                        : root.entry.reviewed == ReviewState.changed ? Theme.modified
+                        : box.has-hover ? Theme.accent : Theme.tertiary;
+                }
+                box := TouchArea { clicked => { root.toggled(); } }
+            }
             VerticalLayout {
                 alignment: center;
-                spacing: 1px;
-                horizontal-stretch: 1;
-                Label { text: root.entry.name; }
-                if root.entry.original != "" || root.entry.folder != "": Label {
-                    text: root.entry.original != "" ? @tr("from {}", root.entry.original) : root.entry.folder;
-                    color: Theme.secondary;
-                    font-size: Theme.small;
-                }
+                StatusBadge { status: root.entry.status; }
             }
+            FileName {
+                horizontal-stretch: 1;
+                name: root.entry.name;
+                folder: root.entry.folder;
+                original: root.entry.original;
+                shared: root.entry.shared;
+            }
+        }
+    }
+}
+
+component ReviewList inherits FocusScope {
+    property <int> target;
+    property <bool> focused: self.has-focus;
+    changed focused => { if (focused) { Focus.last = FocusArea.changes; } }
+    property <int> restored: Focus.restored;
+    changed restored => { if (Focus.last == FocusArea.changes) { self.focus(); } }
+
+    key-pressed(event) => {
+        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+            target = Review.move(event.text == Key.DownArrow ? 1 : -1);
+            if (target >= 0) { list.ensure-row-visible(target, ScrollBehavior.instant); }
+            return accept;
+        }
+        if (event.text == " ") {
+            Review.toggle(-1);
+            return accept;
+        }
+        if (event.text == "c" && event.modifiers.control) {
+            Changes.run(FileAction.copy-paths);
+            return accept;
+        }
+        reject
+    }
+
+    list := ListView {
+        for row[index] in Review.rows: ReviewFileRow {
+            height: 42px;
+            entry: row;
+            pressed => {
+                root.focus();
+                Review.select(index);
+            }
+            toggled => { Review.toggle(index); }
+        }
+    }
+    if Review.rows.length == 0: VerticalLayout {
+        padding: 24px;
+        alignment: center;
+        spacing: 8px;
+        if Review.loading: HorizontalLayout { alignment: center; Spinner { size: 18px; } }
+        if !Review.loading: Text {
+            text: Review.error != "" ? Review.error
+                : Review.base == "" ? @tr("There is no other branch to compare this one with.")
+                : @tr("Nothing is different from {}.", Review.base);
+            wrap: word-wrap;
+            horizontal-alignment: center;
+            color: Theme.secondary;
+            font-size: Theme.font-size;
+        }
+    }
+}
+
+// How much of the branch the user has seen.
+component ReviewSummary inherits VerticalLayout {
+    padding: 12px;
+    padding-top: 9px;
+    spacing: 7px;
+    HorizontalLayout {
+        spacing: 8px;
+        Label {
+            horizontal-stretch: 1;
+            text: @tr("{} of {} reviewed", Review.reviewed, Review.total);
+            font-size: 12px;
+            font-weight: 600;
+        }
+        if Review.reviewed < Review.total: LinkButton {
+            text: @tr("Mark All");
+            clicked => { Review.mark-all(); }
+        }
+    }
+    Rectangle {
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.selection;
+        Rectangle {
+            x: 0px;
+            width: parent.width * Review.reviewed / max(1, Review.total);
+            border-radius: 2px;
+            background: Theme.added;
+        }
+    }
+    Label {
+        text: @tr("Space marks a file and goes on to the next");
+        color: Theme.tertiary;
+        font-size: Theme.small;
+    }
+}
+
+// What the list has: only what is not committed, or the whole branch.
+component ScopeBar inherits VerticalLayout {
+    padding-left: 12px;
+    padding-right: 12px;
+    padding-top: 8px;
+    padding-bottom: 6px;
+    spacing: 6px;
+    HorizontalLayout {
+        spacing: 4px;
+        ChoiceButton {
+            text: @tr("Uncommitted");
+            label: @tr("Show only what is not committed");
+            chosen: !Review.open;
+            clicked => { if (Review.open) { Actions.run(Action.review-branch); } }
+        }
+        ChoiceButton {
+            text: @tr("Whole Branch");
+            label: @tr("Show everything that the branch changes");
+            chosen: Review.open;
+            clicked => { if (!Review.open) { Actions.run(Action.review-branch); } }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if Review.open && Review.base != "": Label {
+        text: @tr("{n} commit" | "{n} commits" % Review.commits) + " · " + @tr("{n} file" | "{n} files" % Review.total)
+            + " · " + @tr("against {}", Review.base);
+        color: Theme.secondary;
+        font-size: Theme.small;
+    }
+    // Not always a conflict, but somebody will have to look at it.
+    if Changes.shared > 0: HorizontalLayout {
+        spacing: 6px;
+        VerticalLayout {
+            alignment: start;
+            padding-top: 1px;
+            Icon { source: Icons.files; size: 12px; tint: Theme.modified; }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("{n} file has also changed in {}" | "{n} files have also changed in {}" % Changes.shared, Changes.shared-with);
+            color: Theme.modified;
+            font-size: Theme.small;
+            wrap: word-wrap;
         }
     }
 }
@@ -397,7 +616,11 @@ export component OperationBanner inherits Rectangle {
 
 export component ChangesColumn inherits VerticalLayout {
     if Repo.operation != Operation.none: OperationBanner { vertical-stretch: 0; }
-    ChangesList { vertical-stretch: 1; }
+    if Repo.can-review || Review.open: ScopeBar { vertical-stretch: 0; }
+    if Repo.can-review || Review.open: Rectangle { height: 1px; background: Theme.border; }
+    if !Review.open: ChangesList { vertical-stretch: 1; }
+    if Review.open: ReviewList { vertical-stretch: 1; }
     Rectangle { height: 1px; background: Theme.border; }
-    CommitBox { vertical-stretch: 0; }
+    if !Review.open: CommitBox { vertical-stretch: 0; }
+    if Review.open && Review.total > 0: ReviewSummary { vertical-stretch: 0; }
 }

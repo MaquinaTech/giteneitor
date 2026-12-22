@@ -1,17 +1,17 @@
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Conflict, Detail, Dialog, Diff, Group, Page, Palette, Preferences, Repo, Sidebar, Toasts } from "state.slint";
+import { Action, Actions, Branches, BranchPurpose, Changes, Comments, Commit, Conflict, Detail, Dialog, Diff, Group, Page, Palette, Preferences, Repo, RestorePoints, Review, Sidebar, Toasts } from "state.slint";
 import { ClipboardState, Focus } from "state.slint";
 import { Clipboard, Splitter } from "widgets.slint";
 import { SidebarView } from "sidebar.slint";
 import { RepositoryView } from "repository.slint";
-import { AboutOverlay, DialogOverlay, ToastsOverlay } from "overlays.slint";
+import { AboutOverlay, DialogOverlay, RestoreOverlay, ToastsOverlay } from "overlays.slint";
 import { BranchesOverlay } from "branches.slint";
 import { PaletteOverlay } from "palette.slint";
 import { SettingsOverlay } from "settings.slint";
 import { Tray, TrayRow } from "tray.slint";
 import { Strings } from "strings.slint";
 
-export { Actions, Branches, Changes, ClipboardState, Commit, Conflict, Dialog, Diff, Group, Palette, Preferences, Repo, Sidebar, Strings, Theme, Toasts, Tray, TrayRow }
+export { Actions, Branches, Changes, ClipboardState, Comments, Commit, Conflict, Dialog, Diff, Group, Palette, Preferences, Repo, RestorePoints, Review, Sidebar, Strings, Theme, Toasts, Tray, TrayRow }
 
 export component MainWindow inherits Window {
     in-out property <length> sidebar-width: 270px;
@@ -23,10 +23,16 @@ export component MainWindow inherits Window {
     property <bool> about-open;
     in-out property <bool> settings-open;
     // Commands do nothing behind a dialog.
-    property <bool> covered: Dialog.open || about-open || settings-open || Palette.open || Branches.purpose != BranchPurpose.none;
+    property <bool> covered: Dialog.open || about-open || settings-open || Palette.open || RestorePoints.open || Branches.purpose != BranchPurpose.none;
     property <bool> commands: Repo.selected && !covered;
     property <bool> searchable: Repo.selected && Diff.detail == Detail.lines;
     changed covered => { if (!covered) { Focus.restored += 1; } }
+
+    // What is left for the pane of the diff.
+    property <length> repository-width: root.width - root.sidebar-width.clamp(200px, 400px);
+    property <bool> narrow: repository-width - root.column-width.clamp(260px, max(260px, repository-width - 340px)) < 480px;
+    changed narrow => { Diff.narrow = narrow; }
+    init => { Diff.narrow = narrow; }
 
     title: Repo.selected ? Repo.name + " — Giteneitor" : "Giteneitor";
     icon: @image-url("../../../packaging/icons/giteneitor-128.png");
@@ -106,6 +112,12 @@ export component MainWindow inherits Window {
                 enabled: root.commands && Repo.can-create-pull-request;
                 activated => { Actions.run(Action.create-pull-request); }
             }
+            MenuItem {
+                title: @tr("Review the Whole Branch");
+                shortcut: @keys(Control + Shift + B);
+                enabled: root.commands && Repo.can-review;
+                activated => { Actions.run(Action.review-branch); }
+            }
             MenuSeparator { }
             MenuItem {
                 title: @tr("Switch Branch…");
@@ -118,6 +130,17 @@ export component MainWindow inherits Window {
                 shortcut: @keys(Control + Shift + M);
                 enabled: root.commands && Repo.can-merge && !Repo.busy;
                 activated => { Actions.run(Action.merge-branch); }
+            }
+            MenuItem {
+                title: @tr("New Worktree…");
+                shortcut: @keys(Control + Shift + N);
+                enabled: root.commands && Repo.readable && Repo.has-commits && !Repo.busy;
+                activated => { Actions.run(Action.new-worktree); }
+            }
+            MenuItem {
+                title: @tr("Restore Points…");
+                enabled: root.commands && Repo.readable;
+                activated => { Actions.run(Action.restore-points); }
             }
             MenuSeparator { }
             MenuItem {
@@ -244,6 +267,7 @@ export component MainWindow inherits Window {
     Clipboard { }
     if Branches.purpose != BranchPurpose.none: BranchesOverlay { }
     if Palette.open: PaletteOverlay { }
+    if RestorePoints.open: RestoreOverlay { }
     if root.settings-open: SettingsOverlay { close => { root.settings-open = false; } }
     if Dialog.open: DialogOverlay { }
     if root.about-open: AboutOverlay {

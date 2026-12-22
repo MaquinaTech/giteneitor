@@ -6,7 +6,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
-  <img src="docs/screenshot-light.png" width="1240" alt="Giteneitor's main window: a sidebar of repositories grouped by folder (backend, frontend, platform), each with its branch, its number of changed files and its commits to pull or push; the web-app repository is open, with its staged and unstaged files on the left and the diff of a changed file on the right, its added and removed lines and changed words highlighted.">
+  <img src="docs/screenshot-light.png" width="1240" alt="Giteneitor's main window: a sidebar with the repositories and, at the top, the two worktrees whose agents need the user, one asking for a permission and one that has finished; the finished one is open, with every file that its branch changes on the left, and on the right the diff of one of them and the comments for the agent, each one with its state.">
 </picture>
 
 Coding agents now write much of the code. You start one agent in one repository, another in a second one, and a
@@ -20,8 +20,16 @@ and no CPU while it waits. No Electron and no web view: it is written in Rust.
 - **All your repositories at a glance.** It finds every repository under the folders you choose, groups them by
   folder and shows each one's branch, changes and commits to pull or push. The list updates the moment an agent
   touches a file, with no polling.
-- **Review what the agents did.** A fast native diff viewer, staging file by file, commit, push and "Create Pull
-  Request" for GitHub, GitLab and Bitbucket.
+- **Know whose turn it is.** Connect Claude Code or Codex and the list says which agent is working, which one has
+  finished and which one waits for a permission. What needs you goes on top, under "Your Turn".
+- **A worktree for each agent.** Worktrees are listed under their repository, wherever the agent created them. Create one
+  with its branch in two clicks, and get a warning when two of them change the same file.
+- **Review what the agents did.** The whole branch against the one it started from, committed or not. Mark each file as
+  reviewed: when the agent changes it again, you see only what is new.
+- **Answer on the code.** Comment on lines and send the comments to the agent, which goes on with them and tells you what
+  it did with each one. For any other agent, copy them as a prompt.
+- **Ship it.** Stage files or blocks, commit, push and "Create Pull Request" for GitHub, GitLab and Bitbucket. On GitHub,
+  the state of the pull request and of its checks is next to the branch.
 - **Act on many repositories at once.** Fetch or pull a whole group, or switch every repository in it to the same
   branch, in one action.
 - **Resolve conflicts without an IDE.** Pick mine, incoming or both for each conflict block, then complete the merge,
@@ -79,8 +87,9 @@ Treat the numbers as indicative, not as a lab benchmark.
   elsewhere can set commands in their own `.git/config`. Giteneitor never runs a `core.fsmonitor` hook command (git's
   builtin monitor is kept), external diff tools or `textconv` drivers. Reading never uses the network either.
 - **Other programs need your permission.** If a repository's own configuration has content filters, as git-crypt sets
-  up, git runs them just to read it. Giteneitor shows you the commands and doesn't read the repository until you press
-  "Trust", and asks again if they change. Git LFS and the filters of your own configuration don't ask.
+  up, or some of the hooks that git 2.54 allows there, git runs them just to read it. Giteneitor shows you the commands
+  and doesn't read the repository until you press "Trust", and asks again if they change. Git LFS and the filters of your
+  own configuration don't ask.
 - **What you do yourself runs as in your terminal.** A commit runs the repository's hooks, and a fetch, a pull or a push
   its ssh command and credential helper. So does the automatic fetch, which is off by default: leave it off if you keep
   repositories that you don't trust in your folders.
@@ -96,8 +105,15 @@ Treat the numbers as indicative, not as a lab benchmark.
   pushing to them, from any button, menu or shortcut, asks for confirmation first.
 - **Your history stays yours.** Commit messages are kept as you write them; lines that start with `#` are not
   dropped.
-- **Destructive actions ask first.** Discard, abort and "quit while git is running" ask for confirmation.
-- **Private.** No accounts, no telemetry, no analytics. The only network traffic is the one your own `git` makes.
+- **Destructive actions ask first, and can be undone.** Before discarding, aborting or deleting a worktree, your
+  uncommitted files are saved in a restore point. The last 20 of each repository are kept in private refs
+  (`refs/giteneitor/`) that a normal push doesn't send. Files over 100 MB are not saved, and the question says so.
+- **It asks before touching your agent's settings.** "Connect" shows exactly what it adds, keeps a copy of the file and
+  writes only if you accept. "Disconnect" takes it out. Nothing is connected by default.
+- **Private.** No accounts, no telemetry, no analytics. Comments and the state of your agents stay in files on your
+  computer. Besides what your own `git` does, the app asks GitHub for two things, and you can turn off both in Settings: once a day,
+  the public list of versions of Giteneitor, to tell you when there is a new one; and the state of the pull request of
+  the open branch, through GitHub's own program (`gh`) and only if you have it and are signed in.
 
 ### At home on every system
 
@@ -118,6 +134,20 @@ Treat the numbers as indicative, not as a lab benchmark.
   except nested repositories (a folder that is a git repository itself, such as an agent's clone), which are left out
   with a notice.
   A line above the message says exactly what will go in.
+- **Whole branch:** "Whole Branch" above the list, or "Review the Whole Branch" (⇧⌘B or Ctrl+Shift+B), shows everything
+  that the branch changes against the branch in Settings, the remote's default one, or `main`. Space marks a file as
+  reviewed and goes on to the next. The marks belong to the branch, so they are still there tomorrow.
+- **Comments:** click or drag over the line numbers, or press C, to comment on them. "Send to the Agent" gives the
+  comments to a connected agent: a Claude Code session that is waiting in a terminal goes on at once, one that is working gets them
+  when it finishes, and Codex gets them when it finishes or with your next message. The agent answers each one through a
+  small MCP server that is part of the app (`giteneitor mcp`).
+- **Blocks:** "Stage Block", "Unstage Block" and "Discard Block…" on the first line of each block of a modified file.
+- **Worktrees:** "New Worktree…" creates `<repository>.worktrees/<branch>` next to the repository, with a new branch or an
+  existing one. "Delete Worktree…" saves first what is not committed, refuses while a connected agent works there or if
+  there is something that it cannot save (submodules, commits in no branch), and never deletes a branch with commits that
+  are not merged.
+- **Restore points:** "Restore Points…" lists them and saves one when you want. "Undo" right after discarding does the
+  same. They have the files as they were on the disk, not what was staged, and with the line ends that git gives them.
 - **Diff:** a fast viewer that copies code without line numbers, with search (⌘F or Ctrl+F). Binary files, file mode changes
   and very large diffs (over 4 MB) get their own views instead of freezing the window.
 - **Commit:** ↑ in the empty message field recalls recent messages. "Commit and Push" in one step.
@@ -177,6 +207,8 @@ cargo build --release     # leaves target/release/giteneitor
 | Push / Pull / Fetch | ⇧⌘P / ⇧⌘L / ⌥⌘F | Ctrl+Shift+P / Ctrl+Shift+L / Ctrl+Alt+F |
 | Switch branch / Merge branch | ⌘B / ⇧⌘M | Ctrl+B / Ctrl+Shift+M |
 | Stage all | ⇧⌘A | Ctrl+Shift+A |
+| Review the whole branch / New worktree | ⇧⌘B / ⇧⌘N | Ctrl+Shift+B / Ctrl+Shift+N |
+| Mark as reviewed (in the list) / Comment (in the diff) | Space / C | Space / C |
 | Refresh | ⌘R | Ctrl+R |
 | Find in the diff / next / previous | ⌘F / ⌘G / ⇧⌘G | Ctrl+F / Ctrl+G / Ctrl+Shift+G |
 | Open in editor / terminal / file manager / web page | ⇧⌘E / ⇧⌘T / ⇧⌘R / ⇧⌘O | Ctrl+Shift+E / T / R / O |
@@ -191,6 +223,8 @@ Open Settings with ⌘, or Ctrl+,. You can set:
   launch these are whichever of `~/Developer`, `~/Projects`, `~/Code`, `~/Repos`, `~/source/repos`, `~/src`,
   `~/dev`, `~/Sites` and `~/GitHub` exist;
 - hidden repositories;
+- the coding agents that are connected;
+- the notice of new versions and the state of pull requests, both on by default;
 - protected branches;
 - the default branch to merge from;
 - automatic fetch;
@@ -205,7 +239,8 @@ Open Settings with ⌘, or Ctrl+,. You can set:
 | Linux | `~/.config/giteneitor` | `~/.cache/giteneitor` |
 
 The cache is safe to delete. It holds the repository list, the last status and the non-secret part of your shell
-environment: `PATH`, locale and toolchain folders, never tokens or keys. Uninstalling the app leaves both folders: delete
+environment: `PATH`, locale and toolchain folders, never tokens or keys. The comments and the state of the agents are in
+the folder `agents` of the settings. Disconnect the agents in Settings before you uninstall the app. Uninstalling the app leaves both folders: delete
 them if you don't want them.
 
 ## Troubleshooting
@@ -215,6 +250,7 @@ them if you don't want them.
 | macOS says that Giteneitor "is damaged" or "can't be opened", or Windows that it "protected your PC" | The files are not signed with a paid certificate: see [Install](#install) |
 | Windows: "Giteneitor is running" when updating | Quit it first (Ctrl+Q, or Quit in the icon of the system tray): it could be in the middle of a push |
 | Linux: there is no icon in the tray | GNOME only shows them with an extension such as [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/). With the preference on, closing the window minimizes it |
+| An agent is connected but nothing appears | Restart the sessions that were open. In Codex, type `/hooks` once and trust the new hooks. The agent has to work inside a repository of the list |
 | No repositories appear | On first launch Giteneitor looks in the usual code folders (`~/Developer`, `~/Projects`, `~/Code`, `~/GitHub`…). If yours live elsewhere, click "Add Folder…" in the window or add them in Settings. See also [Not included (yet)](#not-included-yet) for what discovery skips |
 | macOS asks for access to Documents, Desktop, iCloud Drive or an external disk | macOS protects those places: allow it once for repositories that live there. A rebuilt, ad-hoc-signed copy counts as a new app, so macOS may ask again after you update from source |
 | Push or pull fail with an authentication error | The app never asks for passwords. Load your SSH key (`ssh-add -l`) or set up a credential helper, as for the terminal |
@@ -225,7 +261,8 @@ them if you don't want them.
 
 ## Not included (yet)
 
-Giteneitor is deliberately small. There is no history (log) view, stash, tags or blame yet.
+Giteneitor is deliberately small. There is no history (log) view, stash, tags or blame yet, and there will be no
+terminal, chat or editor: your agent already has them. The state of pull requests is only for GitHub.
 
 Discovery searches 3 levels below each root folder. It skips hidden folders, symbolic links, packages, and folders
 named `node_modules`, `Pods`, `DerivedData`, `build`, `dist`, `target` or `vendor` (a repository with one of those names is
@@ -254,6 +291,7 @@ Environment variables for diagnostics:
 | Variable | Effect |
 |---|---|
 | `GITENEITOR_ROOT=/path` | Use this folder of repositories and don't read or write your settings |
+| `GITENEITOR_AGENTS=/path` | Use this folder for what the agents and the app tell each other |
 | `GITENEITOR_LANGUAGE=es` or `en` | Use this language instead of the system's |
 | `GITENEITOR_APPEARANCE=light` or `dark` | Use this appearance instead of the system's |
 

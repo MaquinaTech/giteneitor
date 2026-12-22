@@ -5,6 +5,7 @@ export enum Action {
     stage-all, unstage-all, abort-operation, continue-operation,
     create-pull-request, switch-branch, merge-branch, open-editor, open-terminal, show-in-files, open-web,
     allow-programs, add-folder, scan, bigger-text, smaller-text, actual-size, palette, close-window, quit,
+    review-branch, new-worktree, remove-worktree, restore-points, open-pull-request, open-release,
 }
 
 export global Actions {
@@ -13,7 +14,9 @@ export global Actions {
 
 // MARK: Sidebar
 
-export enum SidebarRowKind { favorites, group, other, results, no-results, repository }
+export enum SidebarRowKind { your-turn, favorites, group, other, results, no-results, repository }
+// What a coding agent is doing: working, or finished or waiting for the user.
+export enum AgentState { none, working, finished, waiting }
 export enum BranchIcon { none, branch, protected, detached, operation, error }
 
 export struct SidebarRow {
@@ -35,9 +38,17 @@ export struct SidebarRow {
     selected: bool,
     favorite: bool,
     can-pull: bool,
+    // Another working folder of the repository above it.
+    worktree: bool,
+    // The row is in the list of what waits for the user.
+    turn: bool,
+    agent: string,
+    agent-state: AgentState,
+    // The tool that needs a permission.
+    agent-detail: string,
 }
 
-export enum SidebarAction { toggle-favorite, fetch, pull, open-editor, open-terminal, show-in-files, open-web, hide }
+export enum SidebarAction { toggle-favorite, fetch, pull, open-editor, open-terminal, show-in-files, open-web, hide, new-worktree, remove-worktree }
 
 export global Sidebar {
     in property <[SidebarRow]> rows;
@@ -45,6 +56,8 @@ export global Sidebar {
     in property <int> repositories;
     in property <int> with-changes;
     in property <bool> scanning;
+    // A version of the app that can be downloaded, or empty.
+    in property <string> new-version;
     callback filter-edited();
     callback select(id: string);
     callback select-group(name: string);
@@ -91,8 +104,10 @@ export global Group {
 export enum Page { group, empty, no-repositories, loading, permission, error, clean, changes }
 export enum Activity {
     none, staging, unstaging, discarding, committing, pushing, publishing, pulling, fetching, resolving, aborting,
-    continuing, switching, creating-branch, merging,
+    continuing, switching, creating-branch, merging, creating-worktree, removing-worktree, restoring, saving,
 }
+export enum PullRequestState { none, open, draft, approved, changes-requested, merged, closed }
+export enum ChecksState { none, running, passed, failed }
 export enum Operation { none, merge, rebase, cherry-pick, revert, apply-mailbox }
 
 export global Repo {
@@ -120,6 +135,13 @@ export global Repo {
     in property <bool> publishes;
     in property <bool> can-create-pull-request;
     in property <bool> can-merge;
+    // It has a branch to compare with.
+    in property <bool> can-review;
+    in property <bool> worktree;
+    in property <PullRequestState> pull-request;
+    in property <int> pull-request-number;
+    in property <string> pull-request-title;
+    in property <ChecksState> checks;
     // "GitHub", or empty for other hosts.
     in property <string> hosting;
     in property <string> editor;
@@ -133,7 +155,7 @@ export global Repo {
 
 // MARK: Branches
 
-export enum BranchPurpose { none, switch, merge }
+export enum BranchPurpose { none, switch, merge, worktree }
 export enum BranchRowKind { local, remote, branch, create, create-from-base }
 export enum AgeUnit { none, now, minutes, hours, days, weeks, months, years }
 export enum NameProblem { none, characters, invalid }
@@ -200,6 +222,8 @@ export struct ChangeRow {
     status: FileStatus,
     state: StageState,
     selected: bool,
+    // Other worktrees of the repository where the file has changed too.
+    shared: string,
 }
 
 export enum FileAction {
@@ -220,6 +244,9 @@ export global Changes {
     in property <bool> one-conflict;
     in property <bool> mine-exists;
     in property <bool> incoming-exists;
+    // Files that have changed in other worktrees too, and the names of those.
+    in property <int> shared;
+    in property <string> shared-with;
     callback select(row: int, extend: bool, toggle: bool);
     // Like `select`, but keeps a selection that already contains the row.
     callback select-for-menu(row: int);
@@ -229,6 +256,103 @@ export global Changes {
     callback move(step: int, extend: bool) -> int;
     // Acts on the selected files.
     callback run(action: FileAction);
+}
+
+// MARK: Review
+
+export enum ReviewState { no, yes, changed }
+
+export struct ReviewRow {
+    path: string,
+    name: string,
+    folder: string,
+    original: string,
+    status: FileStatus,
+    reviewed: ReviewState,
+    shared: string,
+    selected: bool,
+}
+
+// Everything that the branch changes, committed or not.
+export global Review {
+    // It is on the screen, instead of only what is not committed.
+    in property <bool> open;
+    in property <bool> loading;
+    in property <string> error;
+    in property <[ReviewRow]> rows;
+    in property <int> total;
+    in property <int> reviewed;
+    in property <int> commits;
+    // What it is compared with (`origin/main`), or empty if there is nothing.
+    in property <string> base;
+    // The open file: how it is, and whether only what changed since then is on the screen.
+    in property <ReviewState> file;
+    in property <bool> since-review;
+    callback select(row: int);
+    callback move(step: int) -> int;
+    // The file of a row, or the open one with -1.
+    callback toggle(row: int);
+    callback mark-all();
+    callback show-since-review(since: bool);
+}
+
+// MARK: Comments
+
+export enum CommentState { draft, sent, delivered, resolved }
+
+export struct CommentRow {
+    id: string,
+    // `src/a.rs:12–14`
+    place: string,
+    text: string,
+    state: CommentState,
+    answer: string,
+}
+
+// What the user says to the agents about the code.
+export global Comments {
+    in property <[CommentRow]> rows;
+    in property <int> count;
+    // Not given to the agents yet.
+    in property <int> drafts;
+    in property <bool> composing;
+    // The lines that the comment being written is about.
+    in property <string> place;
+    in-out property <string> text;
+    // One more each time that there is another one to write.
+    in-out property <int> requests;
+    callback start();
+    callback save();
+    callback cancel();
+    callback show(id: string);
+    callback edit(id: string);
+    callback delete(id: string);
+    callback copy();
+    callback send();
+    callback clear();
+}
+
+// MARK: Restore points
+
+export enum RestoreReason { manual, discard, abort, remove-worktree, restore }
+
+export struct PointRow {
+    reason: RestoreReason,
+    age: int,
+    age-unit: AgeUnit,
+    files: int,
+    // One of the files, and the branch.
+    example: string,
+    branch: string,
+}
+
+export global RestorePoints {
+    in property <bool> open;
+    in property <bool> loading;
+    in property <[PointRow]> rows;
+    callback restore(row: int);
+    callback save();
+    callback close();
 }
 
 // MARK: Commit
@@ -266,7 +390,12 @@ export struct DiffRow {
     selected: string,
     // The selection goes on in the next line.
     selects-end: bool,
+    commented: bool,
 }
+
+// What can be done with a block: nothing, or what there is for the staged version or for the other one.
+export enum HunkActions { none, staged, unstaged }
+export enum HunkAction { stage, unstage, discard }
 
 export global Diff {
     in property <Detail> detail;
@@ -290,6 +419,15 @@ export global Diff {
     in property <int> digits;
     in-out property <length> scroll-x;
     in-out property <length> scroll-y;
+
+    // There is little room for the pane: its bars say less.
+    in-out property <bool> narrow;
+    // The lines where the blocks start.
+    in property <[int]> hunks;
+    in property <HunkActions> hunk-actions;
+    callback run-hunk(number: int, action: HunkAction);
+    // Whole lines, for a comment.
+    callback select-line(line: int, extend: bool);
 
     // Mouse selection, in lines and columns.
     callback press(line: int, column: float, extend: bool);
@@ -380,6 +518,7 @@ export global Toasts {
 
 export enum PaletteIcon {
     repository, group, branch, remote-branch, pull, push, fetch, merge, stage, open, pull-request, refresh, settings,
+    review, worktree, restore,
 }
 
 export struct PaletteRow {
@@ -402,7 +541,24 @@ export global Palette {
     callback close();
 }
 
+export enum AgentConnection { absent, disconnected, connected, outdated }
+export enum ConnectionProblem { temporary-place, unreadable, changed, failed }
+
+export struct AgentRow {
+    id: string,
+    name: string,
+    connection: AgentConnection,
+}
+
 export global Preferences {
+    in property <[AgentRow]> agents;
+    in property <bool> check-for-updates;
+    in property <bool> show-pull-requests;
+    // The settings are on the screen.
+    callback opened();
+    callback connect(agent: string, connects: bool);
+    callback set-check-for-updates(check: bool);
+    callback set-show-pull-requests(show: bool);
     // Paths, as they are shown.
     in property <[string]> folders;
     in property <[string]> hidden;

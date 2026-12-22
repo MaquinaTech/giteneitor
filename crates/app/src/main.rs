@@ -1,18 +1,22 @@
 // Without this Windows would open a console next to the window.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod agents;
 mod app;
 mod branches;
 mod conflict;
 #[cfg(target_os = "macos")]
 mod dock;
 mod document;
+mod github;
 mod group;
 #[cfg(windows)]
 mod instance;
 mod openers;
 mod palette;
 mod repo;
+mod restore;
+mod review;
 #[cfg(not(target_os = "macos"))]
 mod screen;
 mod settings;
@@ -21,6 +25,7 @@ mod tasks;
 mod tests;
 mod tray;
 mod view;
+mod worktrees;
 
 /// The interface, generated from `ui/app.slint`.
 mod ui {
@@ -36,6 +41,13 @@ use app::App;
 use ui::{MainWindow, Theme};
 
 fn main() -> Result<(), PlatformError> {
+    // The agents run this same program, without a window.
+    let arguments: Vec<String> = std::env::args_os().skip(1).map(|text| text.to_string_lossy().into_owned()).collect();
+    match arguments.first().map(String::as_str) {
+        Some("agent-hook") => std::process::exit(agents::hook::run(&arguments[1..])),
+        Some("mcp") => std::process::exit(agents::mcp::run()),
+        _ => {}
+    }
     // Diagnostics: GITENEITOR_ROOT=/folder/with/repos (see `App::start`).
     let root = std::env::var("GITENEITOR_ROOT").ok();
     #[cfg(windows)]
@@ -63,7 +75,11 @@ fn main() -> Result<(), PlatformError> {
         _ => {}
     }
 
-    let app = App::start(&window, root);
+    // Diagnostics do not touch what the agents of the user say either.
+    let is_real = root.is_none() || std::env::var_os("GITENEITOR_AGENTS").is_some();
+    let temporary = || agents::Store::new(std::env::temp_dir().join("giteneitor-agents"));
+    let store = if is_real { agents::Store::standard() } else { temporary() };
+    let app = App::start(&window, root, store);
     view::connect(&window, &app);
     #[cfg(windows)]
     if let Some(instance) = instance {

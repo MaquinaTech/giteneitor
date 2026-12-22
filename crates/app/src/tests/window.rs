@@ -11,6 +11,7 @@ use slint::platform::PointerEventButton;
 use slint::{ComponentHandle, SharedString};
 
 use super::Folder;
+use crate::agents::{Agent, Comment, Session, State, Store, hook, mcp, now};
 use crate::app::App;
 use crate::repo::Item;
 use crate::tasks::{Queue, for_each, sleep};
@@ -68,8 +69,15 @@ impl Screen {
         ElementQuery::from_root(&self.0).match_descendants().match_accessible_role(role).find_all()
     }
 
+    /// Without repetitions, so that they can be read when something fails.
     fn labels(&self, role: AccessibleRole) -> Vec<SharedString> {
-        self.all(role).iter().filter_map(|element| element.accessible_label()).collect()
+        let mut labels: Vec<SharedString> = Vec::new();
+        for label in self.all(role).iter().filter_map(|element| element.accessible_label()) {
+            if !label.is_empty() && !labels.contains(&label) {
+                labels.push(label);
+            }
+        }
+        labels
     }
 
     /// Waits for `condition`, or fails showing what there is on the screen.
@@ -112,6 +120,16 @@ impl Screen {
         self.find(role, label).await;
     }
 
+    /// Presses a button of a dialog, when it opens. By its whole label: those behind may start the same.
+    async fn answer(&self, label: &str) {
+        self.until("a dialog", || {
+            self.0.global::<Dialog>().get_open()
+                && self.labels(AccessibleRole::Button).iter().any(|other| other == label)
+        })
+        .await;
+        self.button(label).await;
+    }
+
     async fn dialog_closes(&self) {
         self.until("no dialog", || !self.0.global::<Dialog>().get_open()).await;
     }
@@ -138,7 +156,8 @@ fn the_window_works_on_real_repositories() {
     let window = MainWindow::new().unwrap();
     // Not the system's language.
     slint::select_bundled_translation("").unwrap();
-    let app = App::start(&window, Some(root.join("repos").to_string_lossy().into_owned()));
+    let agents = Store::new(root.join("agents"));
+    let app = App::start(&window, Some(root.join("repos").to_string_lossy().into_owned()), agents.clone());
     view::connect(&window, &app);
     window.show().unwrap();
     let screen = Screen(window.clone_strong());
@@ -173,11 +192,11 @@ fn the_window_works_on_real_repositories() {
         // Discarding asks first.
         let discard = |app: &Rc<App>| app.run_on_files(FileAction::Discard);
         discard(&app);
-        screen.button("Cancel").await;
+        screen.answer("Cancel").await;
         screen.dialog_closes().await;
         assert_eq!(work.read("a.txt"), "from outside\n");
         discard(&app);
-        screen.button("Discard").await;
+        screen.answer("Discard").await;
         screen.until("the file as it was", || work.read("a.txt") == "one\n2\nthree\n").await;
 
         // Without anything staged everything goes in, and the branch is published.
@@ -314,6 +333,7 @@ fn the_window_works_on_real_repositories() {
 
         only_what_is_on_the_screen(&screen, &app, &one).await;
         programs_need_permission(&screen, &app, &root).await;
+        an_agent_in_a_worktree(&screen, &app, &root, &agents).await;
         tasks_wait_for_each_other().await;
         slint::quit_event_loop().unwrap();
     };
@@ -403,6 +423,184 @@ async fn programs_need_permission(screen: &Screen, app: &Rc<App>, root: &Folder)
     // Another command asks again.
     trap.git(&["config", "filter.trap.clean", "cat"]);
     screen.sees(ListItem, "trap, Needs your permission").await;
+}
+
+/// An agent works in its own worktree: the user is told when it finishes, reviews the whole branch, comments on it and
+/// deletes it.
+async fn an_agent_in_a_worktree(screen: &Screen, app: &Rc<App>, root: &Folder, agents: &Store) {
+    use AccessibleRole::{Button, ListItem, Text, TextInput};
+    let main = Repo::new(root, "shop");
+    main.write("b.txt", &(1..=40).map(|line| format!("line {line}\n")).collect::<String>());
+    main.git(&["add", "--all"]);
+    main.git(&["commit", "-qm", "second"]);
+    // The one in the preferences is not in this repository.
+    main.git(&["remote", "set-head", "origin", "main"]);
+    app.scan().await;
+
+    // A new worktree, from the interface.
+    screen.click(ListItem, "shop, feature").await;
+    app.run(Action::NewWorktree);
+    screen.search("Branch for the worktree", "cart").await;
+    screen.click(ListItem, "Create “cart” from feature").await;
+    screen.sees(Text, "Worktree created in").await;
+    let cart = Repo(root.join("repos/shop.worktrees/cart"));
+    screen.sees(ListItem, "cart, cart, worktree").await;
+    assert!(app.is_selected(&cart.0));
+    assert_eq!(cart.git(&["rev-parse", "HEAD"]), main.git(&["rev-parse", "HEAD"]));
+
+    // One that somebody else creates appears by itself.
+    main.git(&["worktree", "add", "-q", "-b", "other-idea", "../elsewhere"]);
+    screen.sees(ListItem, "elsewhere, other-idea, worktree").await;
+
+    // The agent finishes in a repository that is not on the screen.
+    screen.click(ListItem, "shop, feature").await;
+    cart.write("a.txt", "one\ntwo\nthree\nfour\n");
+    cart.git(&["commit", "-qam", "By the agent"]);
+    cart.write("new.txt", "new\n");
+    let event = |name: &str| serde_json::json!({ "hook_event_name": name, "session_id": "s1", "cwd": cart.0, "tool_name": "Bash" });
+    hook::handle(agents, Agent::Claude, "cli", &event("UserPromptSubmit"));
+    screen.sees(ListItem, "cart, cart, 1 changed file, worktree, Claude Code is working").await;
+    hook::handle(agents, Agent::Claude, "cli", &event("PermissionRequest"));
+    screen.sees(Text, "Your Turn").await;
+    screen.sees(ListItem, "shop · cart, cart, 1 changed file, worktree, Claude Code asks to use Bash").await;
+    hook::handle(agents, Agent::Claude, "cli", &event("Stop"));
+    screen.click(ListItem, "cart, cart, 1 changed file, worktree, Claude Code has finished").await;
+
+    // The whole branch, committed or not.
+    screen.until("the base", || app.selected_repo().is_some_and(|repo| repo.can_review())).await;
+    app.run(Action::ReviewBranch);
+    screen.sees(Text, "0 of 3 reviewed").await;
+    screen.sees(ListItem, "new.txt, New, Not reviewed").await;
+    screen.click(ListItem, "a.txt, Modified, Not reviewed").await;
+    screen.sees(Text, "Added: four").await;
+    screen.click(Button, "Mark as Reviewed").await;
+    screen.sees(ListItem, "a.txt, Modified, Reviewed").await;
+    screen.sees(Text, "1 of 3 reviewed").await;
+    // It goes on to the next one.
+    screen.sees(Text, "Added: line 30").await;
+    // Only what changed since then.
+    cart.write("a.txt", "one\ntwo\nthree\nfour\nfive\n");
+    screen.click(ListItem, "a.txt, Modified, Changed since you reviewed it").await;
+    screen.sees(Text, "Added: five").await;
+    screen.sees(Text, "1 line added, 0 lines removed").await;
+    screen.click(AccessibleRole::RadioButton, "Everything").await;
+    screen.sees(Text, "2 lines added, 0 lines removed").await;
+    // The agent goes on with a file that was already changed.
+    cart.write("a.txt", "one\ntwo\nthree\nfour\nsix\n");
+    screen.sees(Text, "Added: six").await;
+    cart.write("a.txt", "one\ntwo\nthree\nfour\nfive\n");
+    screen.sees(Text, "Added: five").await;
+
+    // A comment, that the agent gets and answers.
+    let repo = app.selected_repo().unwrap();
+    let diff = screen.0.global::<Diff>();
+    diff.invoke_select_line(5, false);
+    screen.0.global::<Comments>().invoke_start();
+    screen.sees(Text, "a.txt:5").await;
+    screen.find(TextInput, "What should the agent change here?").await.set_accessible_value("Why five?");
+    screen.button("Save Comment").await;
+    screen.sees(ListItem, "a.txt:5, Not sent, Why five?").await;
+    let id = repo.comments.borrow()[0].id.clone();
+    assert_eq!(repo.comments.borrow()[0].code, "five");
+    // Nothing is given before the user sends it.
+    assert_eq!(hook::handle(agents, Agent::Claude, "cli", &event("Stop")), None);
+    repo.comments.borrow_mut()[0].sent = true;
+    agents.save_comments(&cart.0, repo.comments.borrow().clone()).unwrap();
+    let answer = hook::handle(agents, Agent::Claude, "cli", &event("Stop")).unwrap();
+    assert!(answer["reason"].as_str().unwrap().contains("Why five?"), "{answer}");
+    screen.sees(ListItem, "a.txt:5, The agent has it, Why five?").await;
+    let call = serde_json::json!({ "id": 1, "method": "tools/call", "params": {
+        "name": "answer_comment", "arguments": { "id": id, "answer": "Removed.", "resolved": true },
+    }});
+    mcp::answer(agents, &cart.0, &call).unwrap();
+    screen.sees(ListItem, "a.txt:5, Resolved, Why five?, Removed.").await;
+    repo.clone().clear_comments().await;
+    screen.until("no comments", || repo.comments.borrow().is_empty()).await;
+    app.run(Action::ReviewBranch);
+
+    // The same file in another worktree.
+    main.write("a.txt", "somebody else\n");
+    screen.sees(ListItem, "a.txt, Modified, Unstaged, also changed in").await;
+    main.git(&["checkout", "-q", "a.txt"]);
+
+    // Only one of two blocks.
+    screen.click(ListItem, "shop, feature").await;
+    let lines = |first: &str, last: &str| {
+        let middle: String = (2..40).map(|line| format!("line {line}\n")).collect();
+        format!("{first}\n{middle}{last}\n")
+    };
+    main.write("b.txt", &lines("FIRST", "LAST"));
+    screen.click(ListItem, "b.txt, Modified, Unstaged").await;
+    screen.click(Button, "Stage Block").await;
+    screen.until("a block", || main.git(&["diff", "--cached", "--shortstat"]).contains("1 insertion")).await;
+    screen.until("the rest", || !app.selected_repo().unwrap().is_busy()).await;
+    let staged = main.git(&["show", ":b.txt"]);
+    assert!(staged.contains("LAST") != staged.contains("FIRST"), "{staged}");
+    main.git(&["reset", "-q"]);
+    let repo = app.selected_repo().unwrap();
+    screen.until("nothing staged", || !repo.is_busy() && repo.status().staged().count() == 0).await;
+    // The others only have an older version.
+    screen
+        .until("no warning", || {
+            !screen.labels(ListItem).iter().any(|label| label.starts_with("b.txt") && label.contains("also changed"))
+        })
+        .await;
+
+    // Discarding can be undone.
+    screen.click(ListItem, "b.txt, Modified, Unstaged").await;
+    app.run_on_files(FileAction::Discard);
+    screen.answer("Discard").await;
+    // Without git, which would lock the index now and then.
+    let committed = main.git(&["show", "HEAD:b.txt"]);
+    screen.until("the file as it was", || main.read("b.txt").trim() == committed.trim()).await;
+    screen.button("Undo").await;
+    screen.until("the file again", || main.read("b.txt") == lines("FIRST", "LAST")).await;
+    app.run(Action::RestorePoints);
+    screen.sees(ListItem, "Before discarding").await;
+    screen.0.global::<RestorePoints>().invoke_close();
+    main.git(&["checkout", "-q", "b.txt"]);
+
+    // Not while an agent works there.
+    hook::handle(agents, Agent::Claude, "cli", &event("UserPromptSubmit"));
+    screen.sees(ListItem, "cart, cart, 2 changed files, worktree, Claude Code is working").await;
+    app.run_in_sidebar(&cart.0, SidebarAction::RemoveWorktree);
+    screen.sees(Text, "An agent is working in this worktree").await;
+    hook::handle(agents, Agent::Claude, "cli", &event("SessionEnd"));
+    screen.until("the session ended", || app.sessions_in(&app.repo(&cart.0).unwrap()).is_empty()).await;
+    let comment = Comment {
+        id: "c".into(),
+        path: "a.txt".into(),
+        is_old: false,
+        start: 1,
+        end: 1,
+        code: "".into(),
+        text: "?".into(),
+        sent: true,
+    };
+    agents.save_comments(&cart.0, vec![comment]).unwrap();
+    app.run_in_sidebar(&cart.0, SidebarAction::RemoveWorktree);
+    screen.answer("Delete It and Its Branch").await;
+    // Its commits are nowhere else.
+    screen.sees(Text, "shop: The worktree was deleted, but the branch cart stays").await;
+    assert!(!cart.0.exists());
+    assert_eq!(main.git(&["branch", "--list", "cart"]).trim(), "cart");
+    screen.until("the worktree left", || app.repo(&cart.0).is_none()).await;
+    // They are not for the next worktree in the same place.
+    assert!(agents.comments(&cart.0).is_empty());
+    app.run_in_sidebar(&main.0, SidebarAction::Hide);
+    screen
+        .until("its worktrees are hidden too", || {
+            !screen.labels(ListItem).iter().any(|label| label.starts_with("elsewhere"))
+        })
+        .await;
+    let old = Session { at: now() - 3 * 60 * 60 * 1000, ..session(&main.0) };
+    agents.save_session(&old).unwrap();
+    assert!(agents.sessions().is_empty());
+}
+
+fn session(cwd: &std::path::Path) -> Session {
+    let (session, detail) = ("old".to_owned(), String::new());
+    Session { agent: Agent::Claude, session, cwd: cwd.to_owned(), state: State::Working, detail, at: 0, waits: false }
 }
 
 async fn tasks_wait_for_each_other() {
