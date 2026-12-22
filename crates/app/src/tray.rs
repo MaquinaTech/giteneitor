@@ -10,7 +10,7 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::app::App;
 use crate::repo::RepoModel;
 use crate::tasks::spawn;
-use crate::ui::{Action, Tray, TrayRow};
+use crate::ui::{Action, MainWindow, Tray, TrayRow};
 
 /// Repositories on the menu: it is for a glance.
 const MAX_ROWS: usize = 15;
@@ -108,7 +108,7 @@ impl App {
 
     pub fn show_window(self: &Rc<Self>) {
         if let Some(window) = self.window.upgrade() {
-            show(window.window());
+            show(&window);
         }
     }
 
@@ -142,7 +142,8 @@ fn hide(window: &slint::Window) -> bool {
     true
 }
 
-fn show(window: &slint::Window) {
+pub fn show(window: &MainWindow) {
+    let window = window.window();
     #[cfg(target_os = "macos")]
     if let Some(thread) = objc2::MainThreadMarker::new() {
         objc2_app_kit::NSApplication::sharedApplication(thread).unhide(None);

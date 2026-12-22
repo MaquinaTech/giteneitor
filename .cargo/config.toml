@@ -1,0 +1,3 @@
+# Without this the app would need Microsoft's Visual C++ libraries, which a clean Windows does not have.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

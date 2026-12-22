@@ -28,6 +28,7 @@ export component MainWindow inherits Window {
     changed covered => { if (!covered) { Focus.restored += 1; } }
 
     title: Repo.selected ? Repo.name + " — Giteneitor" : "Giteneitor";
+    icon: @image-url("../../../packaging/icons/giteneitor-128.png");
     min-width: 860px;
     min-height: 480px;
     preferred-width: 1240px;

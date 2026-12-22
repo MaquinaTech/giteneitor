@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Giteneitor
+GenericName=Git Client
+GenericName[es]=Cliente de Git
+Comment=See and handle many Git repositories at once
+Comment[es]=Consulta y maneja muchos repositorios de Git a la vez
+Exec=giteneitor
+Icon=io.github.maquinatech.giteneitor
+Categories=Development;RevisionControl;
+Keywords=git;commit;branch;repository;
+StartupWMClass=io.github.maquinatech.giteneitor
+StartupNotify=false

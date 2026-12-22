@@ -6,6 +6,8 @@ mod branches;
 mod conflict;
 mod document;
 mod group;
+#[cfg(windows)]
+mod instance;
 mod openers;
 mod palette;
 mod repo;
@@ -30,10 +32,21 @@ use app::App;
 use ui::{MainWindow, Theme};
 
 fn main() -> Result<(), PlatformError> {
+    // Diagnostics: GITENEITOR_ROOT=/folder/with/repos (see `App::start`).
+    let root = std::env::var("GITENEITOR_ROOT").ok();
+    #[cfg(windows)]
+    let instance = if root.is_some() {
+        None
+    } else {
+        let Some(instance) = instance::Instance::new() else { return Ok(()) };
+        Some(instance)
+    };
     // The software renderer uses the least memory and needs no graphics driver. `SLINT_BACKEND` can choose another one.
     if std::env::var_os("SLINT_BACKEND").is_none() {
         slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select()?;
     }
+    // Linux desktops find the app's name and icon with it.
+    slint::set_xdg_app_id("io.github.maquinatech.giteneitor").ok();
     let window = MainWindow::new()?;
     choose_language();
     window.set_version(env!("CARGO_PKG_VERSION").into());
@@ -46,9 +59,12 @@ fn main() -> Result<(), PlatformError> {
         _ => {}
     }
 
-    // Diagnostics: GITENEITOR_ROOT=/folder/with/repos (see `App::start`).
-    let app = App::start(&window, std::env::var("GITENEITOR_ROOT").ok());
+    let app = App::start(&window, root);
     view::connect(&window, &app);
+    #[cfg(windows)]
+    if let Some(instance) = instance {
+        instance.listen(window.as_weak());
+    }
 
     let resized = app.clone();
     window.on_resized(move || resized.update_layout());

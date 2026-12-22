@@ -1,0 +1,174 @@
+# Builds the installers, then installs each of them on a clean machine and opens the app. It publishes nothing: they are
+# kept as artifacts of the run.
+name: Packages
+
+on:
+  push:
+    branches: [rust-core]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    # An old glibc: what is built here runs on newer systems, and not the other way around.
+    container: ubuntu:22.04
+    timeout-minutes: 40
+    steps:
+      - name: Tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl desktop-file-utils file git \
+            libfontconfig-dev libxcb-xkb1 libxkbcommon-x11-0 pkg-config
+          curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: desktop-file-validate packaging/linux/*.desktop
+      - run: ./scripts/package-linux.sh
+      - run: objdump -p target/release/giteneitor | grep 'NEEDED\|RPATH\|RUNPATH'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: target/packages/*
+          compression-level: 0
+
+  try-linux:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: packages
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb x11-utils imagemagick libxcursor1 libxi6 libxrandr2
+      - name: AppImage
+        run: |
+          chmod +x packages/*.AppImage
+          xvfb-run -a -s "-screen 0 1280x860x24" ./scripts/try-package.sh "$(echo "$PWD"/packages/*.AppImage)" "$PWD/pictures/appimage.png"
+      - name: .deb
+        run: |
+          dpkg-deb --info packages/*.deb
+          sudo apt-get install -y --no-install-recommends ./packages/*.deb
+          xvfb-run -a -s "-screen 0 1280x860x24" ./scripts/try-package.sh /usr/bin/giteneitor "$PWD/pictures/deb.png"
+          sudo apt-get remove -y giteneitor
+          test ! -e /usr/bin/giteneitor
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-linux
+          path: pictures
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release --locked --package giteneitor
+      - name: It only needs what every Windows has
+        run: |
+          DUMPBIN="$("$(cygpath "$PROGRAMFILES (x86)")/Microsoft Visual Studio/Installer/vswhere.exe" -latest -find '**/Hostx64/x64/dumpbin.exe' | head -1)"
+          "$DUMPBIN" -nologo -dependents target/release/giteneitor.exe | grep -i '\.dll' | tee libraries.txt
+          ! grep -i 'vcruntime\|msvcp\|api-ms-win-crt' libraries.txt
+      - name: Installer
+        run: |
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' crates/app/Cargo.toml | head -1)"
+          "$(cygpath "$PROGRAMFILES (x86)")/Inno Setup 6/ISCC.exe" -Qp "-DVersion=$VERSION" 'packaging\windows\giteneitor.iss'
+          ls -lh target/packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: target/packages/*
+          compression-level: 0
+      - name: Install, open and uninstall
+        env:
+          MSYS_NO_PATHCONV: 1
+          THEN: |
+            timeout 20 "$APP" || { echo "A second copy did not leave its place to the first." >&2; exit 1; }
+            kill -0 $PID
+            if "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES; then echo "It was replaced while running." >&2; exit 1; fi
+            echo "✓ One copy at a time, and it is not replaced while it runs."
+        run: |
+          export SETUP="$(echo "$PWD"/target/packages/*-setup.exe)"
+          "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES
+          FOLDER="$(cygpath "$LOCALAPPDATA")/Programs/Giteneitor"
+          ls "$FOLDER" "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs"
+          ./scripts/try-package.sh "$FOLDER/Giteneitor.exe" "$PWD/pictures/windows.png"
+          sleep 2
+          "$FOLDER/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+          for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -e "$FOLDER/Giteneitor.exe" ]] || break; sleep 1; done
+          test ! -e "$FOLDER/Giteneitor.exe"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-windows
+          path: pictures
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the build number is the number of commits
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: ./scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: target/packages/*
+          compression-level: 0
+
+  # The oldest macOS that is supported, on both processors.
+  try-macos:
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: packages
+      - run: |
+          hdiutil attach -quiet -nobrowse -mountpoint /tmp/giteneitor packages/*.dmg
+          cp -R /tmp/giteneitor/Giteneitor.app /Applications/
+          hdiutil detach -quiet /tmp/giteneitor
+          codesign --verify --strict /Applications/Giteneitor.app
+          lipo -archs /Applications/Giteneitor.app/Contents/MacOS/Giteneitor
+          ./scripts/try-package.sh /Applications/Giteneitor.app/Contents/MacOS/Giteneitor "$PWD/pictures/${{ matrix.os }}.png"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: pictures
