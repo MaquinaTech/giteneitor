@@ -25,11 +25,11 @@ msgstr "Abortar…"
 msgid "About Giteneitor"
 msgstr "Acerca de Giteneitor"
 
+msgid "Accept Incoming Deletion"
+msgstr "Aceptar el borrado entrante"
+
 msgid "Accept My Deletion"
 msgstr "Aceptar mi borrado"
-
-msgid "Accept Their Deletion"
-msgstr "Aceptar su borrado"
 
 msgid "Actual Size"
 msgstr "Tamaño real"
@@ -127,7 +127,7 @@ msgid "Branches"
 msgstr "Ramas"
 
 msgid "Branches Have Diverged"
-msgstr "Rama divergida"
+msgstr "Las ramas han divergido"
 
 msgid "Cancel"
 msgstr "Cancelar"
@@ -287,8 +287,8 @@ msgstr "Descartar"
 
 msgid "Discard changes in {n} file?"
 msgid_plural "Discard changes in {n} files?"
-msgstr[0] "¿Descartar {n} archivo?"
-msgstr[1] "¿Descartar {n} archivos?"
+msgstr[0] "¿Descartar los cambios de {n} archivo?"
+msgstr[1] "¿Descartar los cambios de {n} archivos?"
 
 msgid "Discard Changes…"
 msgstr "Descartar cambios…"
@@ -298,6 +298,9 @@ msgstr "¿Descartar los cambios de {}?"
 
 msgid "Discarding…"
 msgstr "Descartando…"
+
+msgid "Do You Trust This Repository?"
+msgstr "¿Confías en este repositorio?"
 
 msgid "Done"
 msgstr "Hecho"
@@ -415,6 +418,9 @@ msgstr "Puede ser un archivo vacío o un cambio de permisos."
 msgid "It shows what is pending, and closing the window keeps the app running."
 msgstr "Muestra lo que hay pendiente, y al cerrar la ventana la app sigue abierta."
 
+msgid "Its own configuration makes git run these programs, even just to read it. That is normal with tools like git-crypt, but a folder from someone you don't know could use it to harm your computer."
+msgstr "Su propia configuración hace que git ejecute estos programas, incluso solo para leerlo. Es normal con herramientas como git-crypt, pero una carpeta de alguien que no conoces podría usarlo para dañar tu ordenador."
+
 msgid "Its remote branch was deleted, for example after its pull request was merged. Switch to another branch to go on."
 msgstr "Su rama remota se borró, por ejemplo al fusionar su pull request. Cambia a otra rama para seguir."
 
@@ -442,7 +448,7 @@ msgid "Mark as Resolved Anyway"
 msgstr "Marcar como resuelto igualmente"
 
 msgid "Merge"
-msgstr "Traer cambios"
+msgstr "Hacer merge"
 
 msgid "Merge Branch…"
 msgstr "Traer cambios de otra rama…"
@@ -489,6 +495,9 @@ msgstr "Aún no hay commits"
 msgid "No Content Changes"
 msgstr "Sin diferencias de contenido"
 
+msgid "No editor was found. Choose one in Settings."
+msgstr "No se ha encontrado ningún editor. Elige uno en Ajustes."
+
 msgid "No local changes and up to date with the remote."
 msgstr "Sin cambios locales y al día con el remoto."
 
@@ -515,6 +524,9 @@ msgstr "Nada preparado. Resuelve los conflictos para continuar."
 
 msgid "Nothing staged: the commit will include every change. Check ○ to pick files."
 msgstr "Nada preparado: el commit incluirá todos los cambios. Marca ○ para elegir archivos."
+
+msgid "Nothing was discarded: the files changed in the meantime. Check them and try again."
+msgstr "No se ha descartado nada: los archivos han cambiado mientras tanto. Revísalos y vuelve a intentarlo."
 
 msgid "now"
 msgstr "ahora"
@@ -560,6 +572,9 @@ msgstr "Preparado en parte"
 
 msgid "Paste"
 msgstr "Pegar"
+
+msgid "Programs"
+msgstr "Programas"
 
 msgid "protected"
 msgstr "protegida"
@@ -822,14 +837,17 @@ msgstr "No se puede deshacer. Los archivos nuevos se borrarán."
 msgid "This change is too big to show here."
 msgstr "Este cambio es demasiado grande para mostrarlo aquí."
 
-msgid "This conflict has no text blocks (a binary file, or one deleted on one side). Choose which version to keep."
-msgstr "Este conflicto no tiene bloques de texto (archivo binario o borrado en una rama). Elige qué versión conservar."
+msgid "This conflict can't be split into blocks: it isn't text, or it has other lines like the conflict markers. Choose which version to keep, or resolve it in your editor."
+msgstr "Este conflicto no se puede dividir en bloques: no es texto, o tiene otras líneas como las marcas de conflicto. Elige qué versión conservar o resuélvelo en tu editor."
 
 msgid "to pull"
 msgstr "por bajar"
 
 msgid "to push"
 msgstr "por subir"
+
+msgid "Trust"
+msgstr "Confiar"
 
 msgid "Try Again"
 msgstr "Reintentar"
@@ -844,7 +862,7 @@ msgid "Unstage"
 msgstr "Quitar de preparados"
 
 msgid "Unstage All"
-msgstr "Quitar todo"
+msgstr "Quitar todo de preparados"
 
 msgid "Unstaged"
 msgstr "Sin preparar"
@@ -852,20 +870,20 @@ msgstr "Sin preparar"
 msgid "Unstaging…"
 msgstr "Quitando de preparados…"
 
+msgid "Use All of Incoming Version"
+msgstr "Usar toda la versión entrante"
+
 msgid "Use All of My Version"
 msgstr "Usar toda mi versión"
-
-msgid "Use All of Their Version"
-msgstr "Usar toda la versión entrante"
 
 msgid "Use Default"
 msgstr "Usar la predeterminada"
 
+msgid "Use Incoming Version"
+msgstr "Usar la versión entrante"
+
 msgid "Use My Version"
 msgstr "Usar mi versión"
-
-msgid "Use Their Version"
-msgstr "Usar la versión entrante"
 
 msgid "Very Large Diff"
 msgstr "Diff muy grande"

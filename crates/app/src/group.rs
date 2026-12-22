@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use giteneitor_core::{GitError, Repository, SwitchResult, fuzzy_filter};
+use giteneitor_core::{CancelToken, GitError, Repository, SwitchResult, fuzzy_filter};
 use slint::SharedString;
 
 use crate::app::{App, PARALLEL, Question};
@@ -26,7 +26,8 @@ pub struct Group {
     /// How the last action went in each repository.
     pub results: RefCell<HashMap<PathBuf, (ResultState, SharedString)>>,
     pub running: Cell<bool>,
-    stopped: Cell<bool>,
+    /// Stop what the last action is doing in each repository, and only that.
+    cancels: RefCell<HashMap<PathBuf, CancelToken>>,
 }
 
 /// The branch that most repositories are on, if several share one.
@@ -76,7 +77,7 @@ impl Group {
 
 impl App {
     pub fn repos_in(&self, group: &str) -> Vec<Rc<RepoModel>> {
-        self.repos.borrow().iter().filter(|repo| repo.group.as_deref() == Some(group)).cloned().collect()
+        self.repos.borrow().iter().filter(|repo| repo.group.borrow().as_deref() == Some(group)).cloned().collect()
     }
 
     /// Shows a group instead of a repository.
@@ -98,12 +99,7 @@ impl App {
     pub fn run_in_group(self: &Rc<Self>, action: GroupAction) {
         let Some(group) = self.group.borrow().clone() else { return };
         if action == GroupAction::Stop {
-            group.stopped.set(true);
-            for repo in self.repos_in(&group.name) {
-                if group.results.borrow().get(&repo.path).is_some_and(|(state, _)| *state == ResultState::Running) {
-                    repo.stop();
-                }
-            }
+            group.cancels.borrow().values().for_each(CancelToken::cancel);
             return;
         }
         let mut repos = self.repos_in(&group.name);
@@ -138,7 +134,7 @@ impl App {
         if repos.is_empty() || group.running.replace(true) {
             return;
         }
-        group.stopped.set(false);
+        *group.cancels.borrow_mut() = repos.iter().map(|repo| (repo.path.clone(), CancelToken::new())).collect();
         *self.running_group.borrow_mut() = Some(group.clone());
         let waiting = |repo: &Rc<RepoModel>| (repo.path.clone(), (ResultState::Running, SharedString::new()));
         *group.results.borrow_mut() = repos.iter().map(waiting).collect();
@@ -147,10 +143,11 @@ impl App {
         for_each(repos, PARALLEL, move |repo| {
             let (app, group, target) = (app.clone(), each.clone(), target.clone());
             async move {
-                let result = if group.stopped.get() {
+                let cancel = group.cancels.borrow().get(&repo.path).cloned().unwrap_or_default();
+                let result = if cancel.is_cancelled() {
                     (ResultState::Skipped, app.text(|strings| strings.invoke_stopped()))
                 } else {
-                    app.act_in_group(&repo, action, target).await
+                    app.act_in_group(&repo, action, target, cancel).await
                 };
                 group.results.borrow_mut().insert(repo.path.clone(), result);
                 app.changed();
@@ -171,11 +168,11 @@ impl App {
     }
 
     async fn act_in_group(
-        &self, repo: &Rc<RepoModel>, action: GroupAction, target: String,
+        &self, repo: &Rc<RepoModel>, action: GroupAction, target: String, cancel: CancelToken,
     ) -> (ResultState, SharedString) {
         let result = match action {
             GroupAction::Fetch => repo
-                .serialized(Activity::Fetching, Repository::fetch)
+                .cancellable(cancel, Activity::Fetching, Repository::fetch)
                 .await
                 .map(|_| (ResultState::Done, self.text(|strings| strings.invoke_group_fetched()))),
             // The state may not be the one on screen: another action could be ahead in the queue.
@@ -186,13 +183,13 @@ impl App {
                 Ok((ResultState::Skipped, self.text(|strings| strings.invoke_no_remote_branch())))
             }
             GroupAction::Pull => repo
-                .serialized(Activity::Pulling, Repository::pull)
+                .cancellable(cancel, Activity::Pulling, Repository::pull)
                 .await
                 .map(|_| (ResultState::Done, self.text(|strings| strings.invoke_group_pulled()))),
             GroupAction::Switch | GroupAction::Stop => {
                 let name = target.clone();
                 let switch = move |repository: &Repository| repository.switch_to_branch(&name);
-                repo.serialized(Activity::Switching, switch).await.map(|result| match result {
+                repo.cancellable(cancel, Activity::Switching, switch).await.map(|result| match result {
                     SwitchResult::Switched => {
                         (ResultState::Done, self.text(|strings| strings.invoke_switched(target.as_str().into())))
                     }

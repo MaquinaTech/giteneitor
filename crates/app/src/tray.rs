@@ -8,6 +8,7 @@ use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::App;
+use crate::document::visible;
 use crate::repo::RepoModel;
 use crate::tasks::spawn;
 use crate::ui::{Action, MainWindow, Tray, TrayRow};
@@ -30,8 +31,8 @@ fn summary(repo: &RepoModel) -> Option<String> {
     let counts = [("↓", head.behind as usize), ("↑", head.ahead as usize), ("±", changes)];
     let counts: Vec<String> =
         counts.into_iter().filter(|(_, count)| *count > 0).map(|(sign, count)| format!("{sign}{count}")).collect();
-    let branch = head.branch.map(|branch| format!(" ({branch})")).unwrap_or_default();
-    (!counts.is_empty()).then(|| format!("{}{branch}  {}", repo.name, counts.join(" ")))
+    let branch = head.branch.map(|branch| format!(" ({})", visible(&branch))).unwrap_or_default();
+    (!counts.is_empty()).then(|| format!("{}{branch}  {}", visible(&repo.name), counts.join(" ")))
 }
 
 impl App {

@@ -83,12 +83,22 @@ pub(crate) const TRANSLATIONS: &[(&str, &str)] = &[
     ),
     ("git took too long and was stopped.", "git tardó demasiado y se detuvo."),
     ("The operation was cancelled.", "La operación se canceló."),
+    ("Needs your permission.", "Necesita tu permiso."),
+    (
+        "Not committed: another program has changed the files or the branch. Check them and try again.",
+        "No se ha hecho el commit: otro programa ha cambiado los archivos o la rama. Revísalos y vuelve a intentarlo.",
+    ),
+    (
+        "Not restored, to keep what is in their place now: {}",
+        "No se han restaurado, para conservar lo que hay ahora en su lugar: {}",
+    ),
     (
         "A merge, rebase or similar operation is in progress. Finish or abort it first.",
         "Hay un merge, un rebase u otra operación a medias. Termínala o abórtala primero.",
     ),
     ("git {} failed (code {}).", "git {} falló (código {})."),
     ("Detached HEAD: there is no branch to push.", "HEAD desacoplado: no hay rama que subir."),
+    ("Not pushed: the current branch is no longer {}.", "No se ha subido nada: la rama actual ya no es {}."),
     ("There is no operation in progress.", "No hay ninguna operación en curso."),
     ("Not deleted because they are nested repositories: {}", "No se han borrado porque son repositorios anidados: {}"),
 ];

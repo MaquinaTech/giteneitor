@@ -4,7 +4,7 @@ export enum Action {
     commit, commit-and-push, fetch, pull, push, fetch-all, refresh, stop,
     stage-all, unstage-all, abort-operation, continue-operation,
     create-pull-request, switch-branch, merge-branch, open-editor, open-terminal, show-in-files, open-web,
-    add-folder, scan, bigger-text, smaller-text, actual-size, palette, close-window, quit,
+    allow-programs, add-folder, scan, bigger-text, smaller-text, actual-size, palette, close-window, quit,
 }
 
 export global Actions {
@@ -18,9 +18,9 @@ export enum BranchIcon { none, branch, protected, detached, operation, error }
 
 export struct SidebarRow {
     kind: SidebarRowKind,
-    // The repository's path.
+    // The repository's path, or the group's name.
     id: string,
-    // The repository's or the group's name.
+    // The name as it is shown.
     name: string,
     // The group, in search results.
     group: string,
@@ -88,7 +88,7 @@ export global Group {
 
 // MARK: Repository
 
-export enum Page { group, empty, no-repositories, loading, error, clean, changes }
+export enum Page { group, empty, no-repositories, loading, permission, error, clean, changes }
 export enum Activity {
     none, staging, unstaging, discarding, committing, pushing, publishing, pulling, fetching, resolving, aborting,
     continuing, switching, creating-branch, merging,
@@ -100,6 +100,8 @@ export global Repo {
     in property <string> name;
     in property <string> group;
     in property <string> error;
+    // What its own configuration would run, one in each line.
+    in property <string> programs;
     in property <Activity> activity;
     in property <Operation> operation;
 
@@ -124,6 +126,8 @@ export global Repo {
     in property <string> terminal;
 
     out property <bool> selected: page != Page.group && page != Page.empty && page != Page.no-repositories;
+    // Its state is known.
+    out property <bool> readable: page == Page.clean || page == Page.changes;
     out property <bool> busy: activity != Activity.none;
 }
 
@@ -199,7 +203,7 @@ export struct ChangeRow {
 }
 
 export enum FileAction {
-    toggle, stage, unstage, discard, use-ours, use-theirs, mark-resolved, open-editor, show-in-files, copy-paths,
+    toggle, stage, unstage, discard, use-mine, use-incoming, mark-resolved, open-editor, show-in-files, copy-paths,
 }
 
 export global Changes {
@@ -214,8 +218,8 @@ export global Changes {
     in property <bool> can-discard;
     // The selection is one file with conflicts, and which sides have a version of it.
     in property <bool> one-conflict;
-    in property <bool> ours-exists;
-    in property <bool> theirs-exists;
+    in property <bool> mine-exists;
+    in property <bool> incoming-exists;
     callback select(row: int, extend: bool, toggle: bool);
     // Like `select`, but keeps a selection that already contains the row.
     callback select-for-menu(row: int);
@@ -315,10 +319,10 @@ export global Diff {
 
 // MARK: Conflicts
 
-export enum ConflictChoice { none, ours, theirs, both }
+export enum ConflictChoice { none, mine, incoming, both }
 export enum ConflictRowKind { common, fold, block, sides, lines, base, base-line, end }
 // Why a conflict has no blocks to choose from.
-export enum ConflictNote { no-text, deleted-by-them, deleted-by-us, both-deleted }
+export enum ConflictNote { no-text, deleted-by-incoming, deleted-by-mine, both-deleted }
 
 export struct ConflictRow {
     kind: ConflictRowKind,
@@ -328,7 +332,7 @@ export struct ConflictRow {
     choice: ConflictChoice,
     // Folded lines.
     count: int,
-    // Our version and theirs. A common line and the base's are on the left.
+    // The user's version and the incoming one. A common line and the base's are on the left.
     left: string,
     right: string,
     left-number: string,

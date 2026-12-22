@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use giteneitor_core::{Choice, ConflictFile, Segment};
 
-use crate::document::displayed;
+use crate::document::{displayed, visible};
 use crate::ui::{ConflictChoice, ConflictRow, ConflictRowKind};
 
 /// Lines shown at each end of the text between two conflicts. The rest is folded.
@@ -15,6 +15,9 @@ pub struct Conflict {
     /// The file as it was read: if it is another one when saving, the choices are not about it.
     pub original: String,
     file: ConflictFile,
+    /// In a rebase git calls "ours" the branch that the user's commits are moved to, and "theirs" the user's commits.
+    /// The interface always shows the user's version as theirs: on the left and as "Mine".
+    is_rebase: bool,
     choices: RefCell<Vec<Option<Choice>>>,
     /// The segments that are shown whole, and those that show their common ancestor.
     unfolded: RefCell<HashSet<usize>>,
@@ -24,13 +27,14 @@ pub struct Conflict {
 }
 
 impl Conflict {
-    /// `None` if the file has no conflict markers.
-    pub fn new(text: String) -> Option<Self> {
+    /// `None` if the file has no conflict markers, or more lines like them: the versions could be cut in the wrong place.
+    pub fn new(text: String, is_rebase: bool) -> Option<Self> {
         let file = ConflictFile::parse(&text, 7);
         let count = file.blocks().count();
-        (count > 0).then(|| Self {
+        (count > 0 && !file.is_ambiguous).then(|| Self {
             original: text,
             file,
+            is_rebase,
             choices: RefCell::new(vec![None; count]),
             unfolded: RefCell::default(),
             with_base: RefCell::default(),
@@ -54,15 +58,25 @@ impl Conflict {
         self.version.set(self.version.get() + 1);
     }
 
-    pub fn choose(&self, block: usize, choice: Option<Choice>) {
+    /// What git calls the version that the user chose.
+    fn choice(&self, choice: ConflictChoice) -> Option<Choice> {
+        match choice {
+            ConflictChoice::None => None,
+            ConflictChoice::Both => Some(Choice::Both),
+            ConflictChoice::Mine => Some(if self.is_rebase { Choice::Theirs } else { Choice::Ours }),
+            ConflictChoice::Incoming => Some(if self.is_rebase { Choice::Ours } else { Choice::Theirs }),
+        }
+    }
+
+    pub fn choose(&self, block: usize, choice: ConflictChoice) {
         if let Some(chosen) = self.choices.borrow_mut().get_mut(block) {
-            *chosen = choice;
+            *chosen = self.choice(choice);
         }
         self.changed();
     }
 
-    pub fn choose_all(&self, choice: Option<Choice>) {
-        self.choices.borrow_mut().fill(choice);
+    pub fn choose_all(&self, choice: ConflictChoice) {
+        self.choices.borrow_mut().fill(self.choice(choice));
         self.changed();
     }
 
@@ -110,12 +124,16 @@ impl Conflict {
                 block: block_index as i32,
                 choice: match choices[block_index] {
                     None => ConflictChoice::None,
-                    Some(Choice::Ours) => ConflictChoice::Ours,
-                    Some(Choice::Theirs) => ConflictChoice::Theirs,
                     Some(Choice::Both) => ConflictChoice::Both,
+                    Some(choice) if (choice == Choice::Ours) != self.is_rebase => ConflictChoice::Mine,
+                    Some(_) => ConflictChoice::Incoming,
                 },
                 ..row(kind)
             };
+            let (mut mine, mut incoming) = ((&block.ours, &block.ours_label), (&block.theirs, &block.theirs_label));
+            if self.is_rebase {
+                std::mem::swap(&mut mine, &mut incoming);
+            }
             let line = |lines: &[String], index: usize| {
                 let text = lines.get(index).map(|line| shown(line)).unwrap_or_default();
                 let number = lines.get(index).map(|_| (index + 1).to_string().into()).unwrap_or_default();
@@ -124,22 +142,21 @@ impl Conflict {
             let shows_base = with_base.contains(&index);
             rows.push(ConflictRow { has_base: block.base.is_some(), shows_base, ..row(ConflictRowKind::Block) });
             rows.push(ConflictRow {
-                left: block.ours_label.as_str().into(),
-                right: block.theirs_label.as_str().into(),
+                left: visible(mine.1).into(),
+                right: visible(incoming.1).into(),
                 ..row(ConflictRowKind::Sides)
             });
             // An empty version has a row that says so.
-            let count = block.ours.len().max(block.theirs.len()).max(1);
+            let count = mine.0.len().max(incoming.0.len()).max(1);
             rows.extend((0..count).map(|index| {
-                let ((left, left_number), (right, right_number)) =
-                    (line(&block.ours, index), line(&block.theirs, index));
+                let ((left, left_number), (right, right_number)) = (line(mine.0, index), line(incoming.0, index));
                 ConflictRow {
                     left,
                     left_number,
                     right,
                     right_number,
-                    left_empty: block.ours.is_empty() && index == 0,
-                    right_empty: block.theirs.is_empty() && index == 0,
+                    left_empty: mine.0.is_empty() && index == 0,
+                    right_empty: incoming.0.is_empty() && index == 0,
                     ..row(ConflictRowKind::Lines)
                 }
             }));

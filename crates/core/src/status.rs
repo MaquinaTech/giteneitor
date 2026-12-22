@@ -1,3 +1,5 @@
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use serde::{Deserialize, Serialize};
 
 /// Kind of change of a file, in the index or in the working tree.
@@ -162,6 +164,9 @@ impl HeadState {
 pub struct RepoStatus {
     pub head: HeadState,
     pub changes: Vec<FileChange>,
+    /// Changes when the contents that are staged do.
+    #[serde(default)]
+    pub staged_contents: u64,
 }
 
 impl RepoStatus {
@@ -186,6 +191,7 @@ impl RepoStatus {
 pub(crate) fn parse_status(data: &[u8]) -> RepoStatus {
     let mut status = RepoStatus::default();
     let mut has_ahead_behind = false;
+    let mut contents = DefaultHasher::new();
     let text = String::from_utf8_lossy(data);
     let mut records = text.split('\0').filter(|record| !record.is_empty());
 
@@ -202,8 +208,11 @@ pub(crate) fn parse_status(data: &[u8]) -> RepoStatus {
             // 1 XY sub mH mI mW hH hI path
             b'1' => {
                 let fields: Vec<&str> = record.splitn(9, ' ').collect();
-                if let &[_, code, _, _, _, _, _, _, path] = fields.as_slice() {
+                if let &[_, code, _, _, mode, _, _, hash, path] = fields.as_slice() {
                     let (staged, unstaged) = kinds(code);
+                    if staged.is_some() {
+                        (path, mode, hash).hash(&mut contents);
+                    }
                     status.changes.push(FileChange::new(path, staged, unstaged));
                 }
             }
@@ -211,8 +220,11 @@ pub(crate) fn parse_status(data: &[u8]) -> RepoStatus {
             b'2' => {
                 let fields: Vec<&str> = record.splitn(10, ' ').collect();
                 let original_path = records.next().map(str::to_owned);
-                if let &[_, code, _, _, _, _, _, _, _, path] = fields.as_slice() {
+                if let &[_, code, _, _, mode, _, _, hash, _, path] = fields.as_slice() {
                     let (staged, unstaged) = kinds(code);
+                    if staged.is_some() {
+                        (path, mode, hash).hash(&mut contents);
+                    }
                     status.changes.push(FileChange { original_path, ..FileChange::new(path, staged, unstaged) });
                 }
             }
@@ -235,6 +247,7 @@ pub(crate) fn parse_status(data: &[u8]) -> RepoStatus {
             _ => {}
         }
     }
+    status.staged_contents = contents.finish();
     // git leaves out `branch.ab` when the upstream's remote branch does not exist any more.
     status.head.upstream_gone = status.head.upstream.is_some() && !has_ahead_behind;
     status

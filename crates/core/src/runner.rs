@@ -41,6 +41,8 @@ pub struct RunOptions<'a> {
     pub input: Option<Vec<u8>>,
     /// Return the output of a command that fails instead of an error.
     pub allow_failure: bool,
+    /// Fail instead of downloading what a partial clone lacks, which runs the ssh command of its configuration.
+    pub offline: bool,
     /// Limit for the total time.
     pub timeout: Option<Duration>,
     /// Limit for the time without any output.
@@ -60,6 +62,8 @@ pub struct GitRunner {
     environment: Arc<Environment>,
     /// `environment` as git gets it.
     child_environment: Arc<Environment>,
+    /// The same, for commands that must not download anything.
+    offline_environment: Arc<Environment>,
 }
 
 impl Default for GitRunner {
@@ -71,8 +75,17 @@ impl Default for GitRunner {
 
 impl GitRunner {
     pub fn new(executable: PathBuf, environment: Environment) -> Self {
-        let child_environment = Arc::new(child_environment(&environment));
-        Self { executable, environment: Arc::new(environment), child_environment }
+        let child_environment = child_environment(&environment);
+        let mut offline_environment = child_environment.clone();
+        offline_environment.set("GIT_NO_LAZY_FETCH", "1");
+        // For git older than 2.45, which does not know the variable above: no protocol is allowed.
+        offline_environment.set("GIT_ALLOW_PROTOCOL", "none");
+        Self {
+            executable,
+            environment: Arc::new(environment),
+            child_environment: Arc::new(child_environment),
+            offline_environment: Arc::new(offline_environment),
+        }
     }
 
     /// The git that `environment` (e.g. the user's shell environment) finds.
@@ -95,7 +108,7 @@ impl GitRunner {
             executable: &self.executable,
             arguments: &all,
             directory,
-            environment: &self.child_environment,
+            environment: if options.offline { &self.offline_environment } else { &self.child_environment },
             input: options.input,
         };
         let limits = Limits {
@@ -199,7 +212,7 @@ const OVERRIDES: [(&str, &str); 7] = [
 
 /// Variables that would point git at another repository, index or pathspec mode. They are set, for example, when the
 /// app or the tests are started from inside a git hook.
-const SCRUBBED: [&str; 17] = [
+const SCRUBBED: [&str; 18] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -215,6 +228,7 @@ const SCRUBBED: [&str; 17] = [
     "GIT_GLOB_PATHSPECS",
     "GIT_NOGLOB_PATHSPECS",
     "GIT_ICASE_PATHSPECS",
+    "GIT_NO_LAZY_FETCH",
     "GIT_PAGER",
     "LANGUAGE",
 ];

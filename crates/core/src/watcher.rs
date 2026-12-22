@@ -79,11 +79,14 @@ impl Scope {
             let root = paths::real_path(repo);
             // Only reads files: the runner is never used.
             let repository = Repository::new(repo, GitRunner::new(PathBuf::new(), Default::default()));
-            let git_directory = repository.local_git_directory();
-            add(git_directory.map_or_else(|| root.join(".git"), |folder| paths::real_path(&folder)), repo, true);
-            if let Some(common) = repository.local_common_git_directory() {
-                add(paths::real_path(&common), repo, true);
+            let own = root.join(".git");
+            let folders = [repository.local_git_directory(), repository.local_common_git_directory()];
+            let folders = folders.into_iter().flatten().map(|folder| paths::real_path(&folder));
+            // `.git` may point anywhere: only a git folder is watched, not the whole disk.
+            for folder in folders.filter(|folder| *folder != own && is_git_directory(folder)) {
+                add(folder, repo, true);
             }
+            add(own, repo, true);
             add(root, repo, false);
         }
         roots.sort_by_key(|root| std::cmp::Reverse(root.prefix.components().count()));
@@ -168,6 +171,11 @@ impl Scope {
             }
         }
     }
+}
+
+/// Linked worktrees have `commondir` instead of `objects`.
+fn is_git_directory(folder: &Path) -> bool {
+    folder.join("HEAD").is_file() && (folder.join("objects").is_dir() || folder.join("commondir").is_file())
 }
 
 /// Submodules keep whole git folders in `modules/<name>`.
@@ -312,9 +320,19 @@ impl Backend {
     }
 
     fn watch_all(&mut self, scope: &Scope) -> Result<(), String> {
-        let operations = scope.top_folders().into_iter().filter(|folder| folder.exists());
-        let operations = operations.map(notify::PathOp::watch_recursive).collect();
-        self.watcher.update_paths(operations).map_err(|error| error.to_string())
+        let folders: Vec<&Path> = scope.top_folders().into_iter().filter(|folder| folder.exists()).collect();
+        let operations = folders.iter().map(notify::PathOp::watch_recursive).collect();
+        if self.watcher.update_paths(operations).is_ok() {
+            return Ok(());
+        }
+        // It stops at the first one that cannot be watched (a network drive): the others are, one by one.
+        for folder in folders {
+            if self.watcher.watch(folder, notify::RecursiveMode::Recursive).is_err() {
+                let below = scope.roots.iter().filter(|root| root.prefix.starts_with(folder));
+                self.incomplete.extend(below.flat_map(|root| root.repos.iter().cloned()));
+            }
+        }
+        Ok(())
     }
 
     fn update(&mut self, _scope: &Scope, _repo: &Path) {}

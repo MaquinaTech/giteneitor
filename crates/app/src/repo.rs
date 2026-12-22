@@ -9,13 +9,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use giteneitor_core::{
-    Branch, CancelToken, ChangeKind, ConflictFile, ConflictSide, FileChange, GitError, GitRunner, HeadState,
+    Branch, CancelToken, ChangeKind, ConflictSide, ErrorKind, FileChange, GitError, GitRunner, HeadState,
     HostingService, MAX_DIFF_BYTES, MergeResult, Operation, RepoStatus, Repository, UntrackedFiles,
+    has_conflict_markers,
 };
 
 use crate::app::{App, Question};
 use crate::conflict::Conflict;
-use crate::document::{Document, Selection};
+use crate::document::{Document, Selection, visible};
 use crate::tasks::{Queue, Signal, blocking, sleep, spawn};
 use crate::ui::{Activity, Strings, ToastStyle};
 
@@ -58,13 +59,16 @@ pub struct LoadedDiff {
     pub show_all: Cell<bool>,
 }
 
+/// How long the changes of an own operation keep arriving after it ends.
+const ECHO: Duration = Duration::from_millis(600);
+
 /// Images bigger than this are not previewed.
 const MAX_IMAGE_BYTES: u64 = 10_000_000;
 
 pub struct RepoModel {
     pub path: PathBuf,
     pub name: String,
-    pub group: Option<String>,
+    pub group: RefCell<Option<String>>,
     app: Weak<App>,
     repository: RefCell<Repository>,
 
@@ -74,6 +78,8 @@ pub struct RepoModel {
     /// What is running now ("Pushing…").
     pub activity: Cell<Activity>,
     pub error: RefCell<Option<String>>,
+    /// The programs of its own configuration that the user has not allowed. While there are any it is not read.
+    pub programs: RefCell<Vec<String>>,
     /// Web page of the repository's main remote.
     pub web: RefCell<Option<String>>,
     main_remote: RefCell<Option<String>>,
@@ -94,7 +100,12 @@ pub struct RepoModel {
 
     refreshing: Cell<bool>,
     refresh_again: Cell<bool>,
+    /// How many times the status was asked for and, of those, which one was read last.
+    asked: Cell<u64>,
+    read: Cell<u64>,
     refreshed: Rc<Signal>,
+    /// A refresh will follow the running operation, or the one that has just ended.
+    checks_later: Cell<bool>,
     reload_diff: Cell<bool>,
     /// Counts the diffs asked for: only the last one is shown.
     diff_request: Cell<u64>,
@@ -117,13 +128,14 @@ impl RepoModel {
         Rc::new(Self {
             name: repository.name(),
             path,
-            group,
+            group: RefCell::new(group),
             app: Rc::downgrade(app),
             repository: RefCell::new(repository),
             status: RefCell::default(),
             operation: Cell::default(),
             activity: Cell::new(Activity::None),
             error: RefCell::default(),
+            programs: RefCell::default(),
             web: RefCell::default(),
             main_remote: RefCell::default(),
             default_branch: RefCell::default(),
@@ -137,7 +149,10 @@ impl RepoModel {
             ignored: RefCell::default(),
             refreshing: Cell::default(),
             refresh_again: Cell::default(),
+            asked: Cell::default(),
+            read: Cell::default(),
             refreshed: Rc::default(),
+            checks_later: Cell::default(),
             reload_diff: Cell::default(),
             diff_request: Cell::default(),
             operations: Rc::default(),
@@ -164,7 +179,24 @@ impl RepoModel {
     }
 
     fn repository(&self) -> Repository {
-        self.repository.borrow().clone()
+        let settings = self.app().map(|app| app.settings.borrow().allowed_programs.clone()).unwrap_or_default();
+        let allowed = settings.get(&*self.path.to_string_lossy()).cloned().unwrap_or_default();
+        self.repository.borrow().allowing(allowed)
+    }
+
+    /// Reading it would run programs that the user has not allowed.
+    pub fn needs_permission(&self) -> bool {
+        !self.programs.borrow().is_empty()
+    }
+
+    /// The user allowed the programs that are on the screen. If there are others by now, it asks again.
+    pub fn allow_programs(self: &Rc<Self>) {
+        let Some(app) = self.app() else { return };
+        let (path, programs) = (self.path.to_string_lossy().into_owned(), self.programs.borrow().clone());
+        app.update_settings(|settings| drop(settings.allowed_programs.insert(path, programs)));
+        self.refresh(true);
+        let this = self.clone();
+        spawn(async move { this.load_remote(true).await });
     }
 
     pub fn set_runner(&self, runner: GitRunner) {
@@ -219,6 +251,10 @@ impl RepoModel {
         head.branch.is_some() && (head.upstream.is_none() || head.upstream_gone)
     }
 
+    pub fn is_rebase(&self) -> bool {
+        self.operation.get() == Some(Operation::Rebase)
+    }
+
     pub fn can_merge(&self) -> bool {
         self.head().commit.is_some() && self.operation.get().is_none()
     }
@@ -269,7 +305,11 @@ impl RepoModel {
         spawn(async move {
             loop {
                 this.refresh_again.set(false);
+                let count = this.asked.get() + 1;
+                this.asked.set(count);
                 this.load_status().await;
+                this.read.set(count);
+                this.refreshed.notify();
                 if !this.refresh_again.get() {
                     break;
                 }
@@ -277,14 +317,36 @@ impl RepoModel {
                 sleep(Duration::from_millis(500)).await;
             }
             this.refreshing.set(false);
-            this.refreshed.notify();
         });
     }
 
+    /// Waits for a status asked for from now on, not for all the refreshes: files that change all the time never let
+    /// those end.
     pub async fn refresh_now(self: &Rc<Self>) {
-        let refreshed = self.refreshed.wait();
+        let wanted = self.asked.get() + 1;
         self.refresh(false);
-        refreshed.await;
+        while self.read.get() < wanted {
+            self.refreshed.wait().await;
+        }
+    }
+
+    /// Refreshes once the running operation, and the echo of its changes, are over.
+    fn check_later(self: &Rc<Self>) {
+        if self.checks_later.replace(true) {
+            return;
+        }
+        let this = self.clone();
+        spawn(async move {
+            while this.is_busy() || this.is_echo() {
+                sleep(ECHO).await;
+            }
+            this.checks_later.set(false);
+            this.refresh(false);
+        });
+    }
+
+    fn is_echo(&self) -> bool {
+        self.operation_end.get().is_some_and(|end| end.elapsed() < ECHO)
     }
 
     /// Refreshes if files changed while the app was in the background.
@@ -311,9 +373,10 @@ impl RepoModel {
             self.is_stale.set(true);
             return;
         }
-        // The running operation refreshes when it ends, and changes inside `.git` right after one are its echo.
-        let is_echo = self.operation_end.get().is_some_and(|end| end.elapsed() < Duration::from_millis(600));
-        if self.is_busy() || (!working_tree && !rescan && is_echo) {
+        // The running operation refreshes when it ends, and changes inside `.git` right after one are usually its echo.
+        // But another program may be working too.
+        if self.is_busy() || (!working_tree && !rescan && self.is_echo()) {
+            self.check_later();
             return;
         }
         self.refresh(false);
@@ -346,6 +409,14 @@ impl RepoModel {
             Err(error) => {
                 let error: GitError = error;
                 *self.error.borrow_mut() = Some(error.to_string());
+                if error.kind() == ErrorKind::NeedsPermission {
+                    let repository = self.repository();
+                    *self.programs.borrow_mut() = blocking(move || repository.programs()).await.unwrap_or_default();
+                    // Nothing of what was read before is shown or can be used.
+                    self.status.take();
+                    self.operation.set(None);
+                    self.reconcile_selection(true);
+                }
                 if !self.path.exists()
                     && let Some(app) = self.app()
                 {
@@ -362,6 +433,7 @@ impl RepoModel {
         }
         self.operation.set(operation);
         *self.error.borrow_mut() = None;
+        self.programs.take();
         self.reconcile_selection(reload_diff || self.selected_change().map(|(change, _)| change) != before);
         self.changed();
         // File events that changed nothing come from ignored folders that the watcher does not know yet (a new build
@@ -573,7 +645,7 @@ impl RepoModel {
                 // The diff is of the file on disk, not of a staged or deleted version.
                 let on_disk = document.is_binary && !staged && change.unstaged != Some(ChangeKind::Deleted);
                 let file = repository.path().join(&change.path);
-                let size = on_disk.then(|| fs::metadata(&file).ok()).flatten().map(|data| data.len());
+                let size = on_disk.then(|| regular_file_size(&file)).flatten();
                 let image = Some(file).filter(|file| size.is_some_and(|size| size < MAX_IMAGE_BYTES) && is_image(file));
                 Ok::<_, GitError>((document, size, image))
             });
@@ -609,14 +681,18 @@ impl RepoModel {
         spawn(async move {
             let file = this.path.join(&path);
             // Text that is not UTF-8 is resolved as a whole: it could not be written back as it was.
-            let text = blocking(move || fs::read(file).ok().and_then(|data| String::from_utf8(data).ok())).await;
+            let text = blocking(move || read_regular_file(&file).and_then(|data| String::from_utf8(data).ok())).await;
             if this.diff_request.get() != request {
                 return;
             }
             let is_same = known.as_ref().is_some_and(|known| Some(&known.original) == text.as_ref());
-            let conflict = if is_same { known.clone() } else { text.and_then(Conflict::new).map(Rc::new) };
+            let conflict = if is_same {
+                known.clone()
+            } else {
+                text.and_then(|text| Conflict::new(text, this.is_rebase())).map(Rc::new)
+            };
             if let (Some(app), true) = (this.app(), !is_same && known.is_some_and(|known| known.chosen() > 0)) {
-                let message = app.text(|strings| strings.invoke_changed_on_disk(file_name(&path).into()));
+                let message = app.text(|strings| strings.invoke_changed_on_disk(visible(file_name(&path)).into()));
                 app.toast(ToastStyle::Warning, message, None, None);
             }
             match &conflict {
@@ -649,22 +725,29 @@ impl RepoModel {
     pub async fn serialized<T: Send + 'static>(
         self: &Rc<Self>, activity: Activity, work: impl FnOnce(&Repository) -> Result<T, GitError> + Send + 'static,
     ) -> Result<T, GitError> {
+        self.cancellable(CancelToken::new(), activity, work).await
+    }
+
+    /// Like `serialized`. If `cancel` was cancelled while it waited for its turn, nothing is run.
+    pub async fn cancellable<T: Send + 'static>(
+        self: &Rc<Self>, cancel: CancelToken, activity: Activity,
+        work: impl FnOnce(&Repository) -> Result<T, GitError> + Send + 'static,
+    ) -> Result<T, GitError> {
         let turn = self.operations.enter().await;
         if let Some(app) = self.app() {
             app.environment_ready().await;
         }
-        let cancel = CancelToken::new();
         *self.cancel.borrow_mut() = Some(cancel.clone());
         self.activity.set(activity);
         self.changed();
         let repository = self.repository().with_cancel(cancel);
         let result = blocking(move || work(&repository)).await;
-        self.activity.set(Activity::None);
         *self.cancel.borrow_mut() = None;
+        // Busy until its result is known: a commit right after staging would not know what is staged.
+        self.refresh_now().await;
+        self.activity.set(Activity::None);
         self.operation_end.set(Some(Instant::now()));
         self.changed();
-        self.refresh_now().await;
-        self.operation_end.set(Some(Instant::now()));
         drop(turn);
         result
     }
@@ -741,7 +824,12 @@ impl RepoModel {
     pub async fn stage_all(self: &Rc<Self>) {
         let status = self.status();
         if status.conflicted().next().is_some() {
-            self.stage(status.unstaged().map(|change| change.path.clone()).collect()).await;
+            let (nested, files): (Vec<&FileChange>, Vec<&FileChange>) =
+                status.unstaged().partition(|change| change.is_directory());
+            let paths = |changes: Vec<&FileChange>| changes.into_iter().map(|change| change.path.clone()).collect();
+            let nested: Vec<String> = paths(nested);
+            self.stage(paths(files)).await;
+            self.report_nested(&nested);
         } else if let Some(left_out) = self.perform(Activity::Staging, Repository::stage_all).await {
             self.report_nested(&left_out);
         }
@@ -761,11 +849,21 @@ impl RepoModel {
         }
     }
 
+    /// Dates and sizes, to know whether files changed.
+    async fn stamps(&self, changes: &[FileChange]) -> Vec<Option<(SystemTime, u64)>> {
+        let files: Vec<PathBuf> = changes.iter().map(|change| self.path.join(&change.path)).collect();
+        let stamp = |file: PathBuf| {
+            let data = fs::symlink_metadata(file).ok()?;
+            Some((data.modified().ok()?, data.len()))
+        };
+        blocking(move || files.into_iter().map(stamp).collect()).await
+    }
+
     /// Discards the unstaged changes of `changes`, after asking.
     pub async fn discard(self: &Rc<Self>, changes: Vec<FileChange>) {
         let Some(app) = self.app() else { return };
         let title = app.text(|strings| match changes.as_slice() {
-            [change] => strings.invoke_discard_one(change.file_name().into()),
+            [change] => strings.invoke_discard_one(visible(change.file_name()).into()),
             changes => strings.invoke_discard_several(changes.len() as i32),
         });
         let question = Question {
@@ -775,9 +873,20 @@ impl RepoModel {
             destructive: true,
             ..Default::default()
         };
-        if !changes.is_empty() && app.confirm(question).await {
-            self.perform(Activity::Discarding, move |repository| repository.discard(&changes)).await;
+        if changes.is_empty() {
+            return;
         }
+        let seen = self.stamps(&changes).await;
+        if !app.confirm(question).await {
+            return;
+        }
+        // Someone else's work that the user has not seen could not be recovered.
+        if self.stamps(&changes).await != seen {
+            app.toast(ToastStyle::Warning, app.text(|strings| strings.invoke_not_discarded()), None, None);
+            self.refresh(true);
+            return;
+        }
+        self.perform(Activity::Discarding, move |repository| repository.discard(&changes)).await;
     }
 
     /// Commits what is staged; with nothing staged, stages everything first (nested repositories excepted). Pushing to
@@ -789,22 +898,20 @@ impl RepoModel {
         // Set before anything is awaited, against double submission.
         self.is_committing.set(true);
         self.changed();
+        let seen = self.status();
         if !and_push || self.confirm_protected_push().await {
-            self.commit_confirmed(and_push).await;
+            self.commit_confirmed(seen, and_push).await;
         }
         self.is_committing.set(false);
         self.changed();
     }
 
-    async fn commit_confirmed(self: &Rc<Self>, and_push: bool) {
+    /// Commits, and pushes, what the user saw.
+    async fn commit_confirmed(self: &Rc<Self>, seen: Rc<RepoStatus>, and_push: bool) {
         let message = self.message.borrow().clone();
-        let everything = self.status().staged().next().is_none();
-        let text = message.clone();
-        let committed = self.perform(Activity::Committing, move |repository| {
-            let left_out = if everything { repository.stage_all()? } else { Vec::new() };
-            repository.commit(&text)?;
-            Ok(left_out)
-        });
+        let (text, seen) = (message.clone(), (*seen).clone());
+        let push = seen.head.branch.clone().filter(|_| and_push);
+        let committed = self.perform(Activity::Committing, move |repository| repository.commit_seen(&text, &seen));
         let Some(left_out) = committed.await else { return };
         self.report_nested(&left_out);
         if let Some(app) = self.app() {
@@ -814,10 +921,9 @@ impl RepoModel {
         if *self.message.borrow() == message {
             self.message.borrow_mut().clear();
         }
-        if and_push {
-            self.push(true).await;
-        } else {
-            self.succeed(|strings| strings.invoke_committed());
+        match push {
+            Some(branch) => self.push_branch(branch).await,
+            None => self.succeed(|strings| strings.invoke_committed()),
         }
     }
 
@@ -828,33 +934,39 @@ impl RepoModel {
             return true;
         }
         let question = Question {
-            title: app.text(|strings| strings.invoke_push_protected(branch.as_str().into())),
-            message: app.text(|strings| strings.invoke_push_protected_message(branch.as_str().into())),
+            title: app.text(|strings| strings.invoke_push_protected(visible(&branch).into())),
+            message: app.text(|strings| strings.invoke_push_protected_message(visible(&branch).into())),
             confirm: app.text(|strings| strings.invoke_push()),
             ..Default::default()
         };
         app.confirm(question).await
     }
 
-    /// Pushes the current branch, or publishes it. A protected branch asks first unless `confirmed`.
-    pub async fn push(self: &Rc<Self>, confirmed: bool) {
-        if !self.can_push() || (!confirmed && !self.confirm_protected_push().await) || !self.can_push() {
-            return;
+    /// Pushes the current branch, or publishes it. A protected branch asks first.
+    pub async fn push(self: &Rc<Self>) {
+        let Some(branch) = self.head().branch.filter(|_| self.can_push()) else { return };
+        if self.confirm_protected_push().await && self.can_push() {
+            self.push_branch(branch).await;
         }
+    }
+
+    async fn push_branch(self: &Rc<Self>, branch: String) {
         let publishes = self.push_publishes();
         let activity = if publishes { Activity::Publishing } else { Activity::Pushing };
-        if self.perform(activity, Repository::push).await.is_none() {
+        let pushed = branch.clone();
+        if self.perform(activity, move |repository| repository.push_branch(&pushed)).await.is_none() {
             return;
         }
-        let branch = self.head().branch.filter(|_| publishes);
-        let (Some(branch), Some(app)) = (branch, self.app()) else {
+        let (true, Some(app)) = (publishes, self.app()) else {
             self.succeed(|strings| strings.invoke_push_complete());
             return;
         };
         self.load_remote(true).await;
-        let message = app.text(|strings| strings.invoke_branch_published(branch.as_str().into()));
+        let message = app.text(|strings| strings.invoke_branch_published(visible(&branch).into()));
+        let is_protected = app.settings.borrow().is_protected(&branch);
         let action = self
             .pull_request_url_for(&branch)
+            .filter(|_| !is_protected)
             .map(|address| (app.text(|strings| strings.invoke_create_pull_request()), address));
         app.toast(ToastStyle::Success, message, None, action);
     }
@@ -881,7 +993,7 @@ impl RepoModel {
 
     /// Switches to a branch. A remote one gets its local branch.
     pub async fn checkout(self: &Rc<Self>, branch: Branch) {
-        let name = branch.local_name().into();
+        let name = visible(branch.local_name()).into();
         if self.perform(Activity::Switching, move |repository| repository.checkout(&branch)).await.is_some() {
             self.succeed(|strings| strings.invoke_switched(name));
         }
@@ -920,7 +1032,9 @@ impl RepoModel {
         app.toast(style, message, None, None);
     }
 
-    pub async fn resolve(self: &Rc<Self>, path: String, side: ConflictSide) {
+    /// Keeps a whole version of the file: the user's (`mine`) or the other one. See `Conflict::is_rebase`.
+    pub async fn resolve(self: &Rc<Self>, path: String, mine: bool) {
+        let side = if mine == self.is_rebase() { ConflictSide::Theirs } else { ConflictSide::Ours };
         self.perform(Activity::Resolving, move |repository| repository.resolve(&path, side)).await;
     }
 
@@ -931,7 +1045,7 @@ impl RepoModel {
         let Some(text) = conflict.resolved().filter(|_| !self.is_busy()) else { return };
         let (path, file, original) = (change.path.clone(), self.path.join(&change.path), conflict.original.clone());
         let saved = self.perform(Activity::Resolving, move |repository| {
-            if fs::read(&file).ok().as_deref() != Some(original.as_bytes()) {
+            if read_regular_file(&file).as_deref() != Some(original.as_bytes()) {
                 return Ok(Ok(false));
             }
             // In place, so an executable script is still executable.
@@ -957,8 +1071,7 @@ impl RepoModel {
         let Some(app) = self.app() else { return };
         let file = self.path.join(&path);
         let has_markers = blocking(move || {
-            let text = fs::read(file).map(|data| String::from_utf8_lossy(&data).into_owned());
-            text.is_ok_and(|text| ConflictFile::parse(&text, 7).blocks().next().is_some())
+            read_regular_file(&file).is_some_and(|data| has_conflict_markers(&String::from_utf8_lossy(&data)))
         });
         if has_markers.await {
             let question = Question {
@@ -984,7 +1097,11 @@ impl RepoModel {
             destructive: true,
             ..Default::default()
         };
-        if app.confirm(question).await && self.perform(Activity::Aborting, Repository::abort_operation).await.is_some()
+        let asked = self.operation.get();
+        // If it ended meanwhile there may be another one.
+        if app.confirm(question).await
+            && self.operation.get() == asked
+            && self.perform(Activity::Aborting, Repository::abort_operation).await.is_some()
         {
             self.succeed(|strings| strings.invoke_aborted());
         }
@@ -1032,7 +1149,17 @@ fn file_name(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
+/// `None` for links, which may lead out of the repository, and for pipes, which never end.
+fn regular_file_size(file: &Path) -> Option<u64> {
+    fs::symlink_metadata(file).ok().filter(|data| data.is_file()).map(|data| data.len())
+}
+
+fn read_regular_file(file: &Path) -> Option<Vec<u8>> {
+    regular_file_size(file).and_then(|_| fs::read(file).ok())
+}
+
+/// Not SVG, which can load other files.
 fn is_image(file: &Path) -> bool {
     let extension = file.extension().and_then(|extension| extension.to_str()).unwrap_or_default().to_lowercase();
-    ["png", "jpg", "jpeg", "svg"].contains(&extension.as_str())
+    ["png", "jpg", "jpeg"].contains(&extension.as_str())
 }

@@ -1,5 +1,3 @@
-use giteneitor_core::Choice;
-
 use crate::conflict::Conflict;
 use crate::ui::{ConflictChoice, ConflictRowKind as Kind};
 
@@ -18,7 +16,7 @@ fn kinds(conflict: &Conflict) -> Vec<Kind> {
 #[test]
 fn rows_pair_the_lines_of_both_versions() {
     use Kind::{Base, BaseLine, Block, Common, End, Fold, Lines, Sides};
-    let conflict = Conflict::new(text()).unwrap();
+    let conflict = Conflict::new(text(), false).unwrap();
     let start = [Common, Common, Common, Fold, Common, Common, Common];
     let first = [Block, Sides, Lines, Lines, End];
     let second = [Common, Common, Block, Sides, Lines, End];
@@ -43,24 +41,47 @@ fn rows_pair_the_lines_of_both_versions() {
 
 #[test]
 fn the_file_is_written_when_everything_is_chosen() {
-    let conflict = Conflict::new(text()).unwrap();
+    let conflict = Conflict::new(text(), false).unwrap();
     let version = conflict.version();
-    conflict.choose(0, Some(Choice::Both));
+    conflict.choose(0, ConflictChoice::Both);
     assert!(conflict.version() != version && conflict.resolved().is_none());
     assert_eq!((conflict.chosen(), conflict.count()), (1, 2));
     assert_eq!(conflict.rows()[7].choice, ConflictChoice::Both);
-    conflict.choose(1, Some(Choice::Ours));
+    conflict.choose(1, ConflictChoice::Mine);
     let resolved = conflict.resolved().unwrap();
     assert!(resolved.ends_with("10\r\n\tours\r\ntheirs 1\r\ntheirs 2\r\na\r\nb\r\n"), "{resolved:?}");
-    conflict.choose_all(None);
+    conflict.choose_all(ConflictChoice::None);
     assert!(conflict.resolved().is_none());
     // Blocks that do not exist are ignored.
-    conflict.choose(9, Some(Choice::Ours));
+    conflict.choose(9, ConflictChoice::Mine);
     assert_eq!(conflict.chosen(), 0);
 }
 
 #[test]
 fn a_file_without_markers_has_nothing_to_choose() {
-    assert!(Conflict::new("a\n=======\nb\n".into()).is_none());
-    assert!(Conflict::new(String::new()).is_none());
+    assert!(Conflict::new("a\n=======\nb\n".into(), false).is_none());
+    assert!(Conflict::new(String::new(), false).is_none());
+}
+
+/// Two titles underlined with seven `=`: which one separates the versions is a guess.
+#[test]
+fn versions_that_cannot_be_told_apart_are_not_offered() {
+    let text = "<<<<<<< HEAD\nInstall\n=======\nours\n=======\ntheirs\n>>>>>>> other\n";
+    assert!(Conflict::new(text.into(), false).is_none());
+}
+
+/// In a rebase git's "theirs" are the user's commits.
+#[test]
+fn mine_is_the_users_version_also_in_a_rebase() {
+    let text = "<<<<<<< HEAD\nupstream\n=======\nmy work\n>>>>>>> 1234 (my commit)\n";
+    let conflict = Conflict::new(text.into(), true).unwrap();
+    let rows = conflict.rows();
+    assert_eq!((rows[1].left.as_str(), rows[1].right.as_str()), ("1234 (my commit)", "HEAD"));
+    assert_eq!((rows[2].left.as_str(), rows[2].right.as_str()), ("my work", "upstream"));
+    conflict.choose(0, ConflictChoice::Mine);
+    assert_eq!(conflict.rows()[0].choice, ConflictChoice::Mine);
+    assert_eq!(conflict.resolved().unwrap(), "my work\n");
+    conflict.choose_all(ConflictChoice::Incoming);
+    assert_eq!(conflict.rows()[0].choice, ConflictChoice::Incoming);
+    assert_eq!(conflict.resolved().unwrap(), "upstream\n");
 }

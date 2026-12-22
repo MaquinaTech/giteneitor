@@ -584,3 +584,24 @@ fn fuzzy_ranks_better_matches_first() {
     assert_eq!(fuzzy_filter(items, "898", |item| item), ["PROJ-898"]);
     assert_eq!(fuzzy_filter(items, "  ", |item| item), items);
 }
+
+/// A Markdown title underlined with seven `=` is like the marker between both versions.
+#[test]
+fn conflicts_that_cannot_be_split() {
+    let parse = |text: &str| ConflictFile::parse(text, 7);
+    let conflict = "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n";
+    assert!(!parse(conflict).is_ambiguous);
+    // Outside of a conflict it is only a title.
+    assert!(!parse(&format!("Install\n=======\n{conflict}")).is_ambiguous);
+    assert!(parse("<<<<<<< HEAD\nInstall\n=======\nours\n=======\ntheirs\n>>>>>>> other\n").is_ambiguous);
+    assert!(parse("<<<<<<< HEAD\nours\n=======\n>>>>>>> quoted\ntheirs\n>>>>>>> other\n").is_ambiguous);
+    assert!(parse("<<<<<<< HEAD\nours\n=======\ntheirs\n").is_ambiguous);
+}
+
+#[test]
+fn finds_what_is_left_of_a_conflict() {
+    assert!(has_conflict_markers("a\n<<<<<<< HEAD\nb\n"));
+    assert!(has_conflict_markers("a\r\n>>>>>>> other\r\nb"));
+    assert!(has_conflict_markers("<<<<<<<<<<<<<< HEAD\n"));
+    assert!(!has_conflict_markers("Title\n=======\n> quote\n<<<<<< six\n"));
+}

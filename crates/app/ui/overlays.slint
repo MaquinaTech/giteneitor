@@ -1,7 +1,7 @@
 import { AboutSlint, Button, ScrollView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
 import { Dialog, ToastRow, ToastStyle, Toasts } from "state.slint";
-import { Icon, IconButton, Label, LinkButton } from "widgets.slint";
+import { Icon, IconButton, KeyboardArea, Label, LinkButton } from "widgets.slint";
 
 component Toast inherits Rectangle {
     in property <ToastRow> toast;
@@ -123,9 +123,12 @@ component DestructiveButton inherits Rectangle {
     callback clicked;
     border-radius: 6px;
     background: area.pressed ? #a81b25 : area.has-hover ? #d73540 : #cf222e;
+    border-width: keys.has-focus ? 2px : 0px;
+    border-color: Theme.text;
     accessible-role: button;
     accessible-label: text;
     accessible-action-default => { root.clicked(); }
+    keys := KeyboardArea { clicked => { root.clicked(); } }
     area := TouchArea { clicked => { root.clicked(); } }
     HorizontalLayout {
         padding-left: 14px;
@@ -135,6 +138,7 @@ component DestructiveButton inherits Rectangle {
 }
 
 export component DialogOverlay inherits Backdrop {
+    leaves-tab: true;
     escaped => { Dialog.answer(0); }
     confirmed => { Dialog.answer(Dialog.confirm == "" ? 0 : 1); }
     accessible-role: groupbox;

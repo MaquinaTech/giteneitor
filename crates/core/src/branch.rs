@@ -26,9 +26,12 @@ impl Branch {
         self.is_remote().then(|| self.name.split_once('/')).flatten().map(|(remote, _)| remote)
     }
 
-    /// Name without the remote: `origin/devel` → `devel`.
+    /// Name without the remote: `origin/devel` → `devel`. Not from the short name, which git makes longer
+    /// (`heads/v2`) if there is a tag with the same one.
     pub fn local_name(&self) -> &str {
-        self.is_remote().then(|| self.name.split_once('/')).flatten().map_or(&self.name, |(_, name)| name)
+        let remote = self.reference.strip_prefix("refs/remotes/").and_then(|name| name.split_once('/'));
+        let local = self.reference.strip_prefix("refs/heads/");
+        remote.map(|(_, name)| name).or(local).unwrap_or(&self.name)
     }
 }
 

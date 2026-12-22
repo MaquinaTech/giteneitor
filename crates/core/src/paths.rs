@@ -20,6 +20,17 @@ pub(crate) fn normalize(path: &Path) -> PathBuf {
     result
 }
 
+/// The text of one of git's own small files (`.git`, `commondir`, `HEAD`). `None` for anything else that has its name: a
+/// pipe would wait forever and a device never ends.
+pub(crate) fn read_small(file: &Path) -> Option<String> {
+    const LIMIT: u64 = 4 * 1024 * 1024;
+    let metadata = std::fs::metadata(file).ok()?;
+    if !metadata.is_file() || metadata.len() > LIMIT {
+        return None;
+    }
+    std::fs::read_to_string(file).ok()
+}
+
 /// Resolves an absolute or relative path against `base`, as git does in its `gitdir` and `commondir` files.
 pub(crate) fn resolve(path: &str, base: &Path) -> PathBuf {
     normalize(&base.join(path))

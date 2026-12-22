@@ -4,6 +4,9 @@ pub struct ConflictFile {
     pub segments: Vec<Segment>,
     /// The original file ended with a newline.
     pub ends_with_newline: bool,
+    /// There are more lines like the markers, such as a Markdown title underlined with `=======`: where each version
+    /// ends is a guess.
+    pub is_ambiguous: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +127,7 @@ impl ConflictFile {
                 lines.push(line.to_owned());
             }
         }
+        let mut is_ambiguous = open.is_some();
         // Unclosed markers are plain text.
         if let Some(unfinished) = open {
             common.extend(unfinished.original_lines);
@@ -131,8 +135,28 @@ impl ConflictFile {
         if !common.is_empty() {
             segments.push(Segment::Common(common));
         }
-        Self { segments, ends_with_newline }
+        let has = |lines: &[String], markers: &[u8]| {
+            lines.iter().any(|line| markers.iter().any(|&marker| is_marker(line, marker, marker_size, marker != b'=')))
+        };
+        is_ambiguous |= segments.iter().any(|segment| match segment {
+            Segment::Common(lines) => has(lines, b"<>"),
+            Segment::Conflict(block) => {
+                let base = block.base.as_deref().unwrap_or_default();
+                [&block.ours, base, &block.theirs].into_iter().any(|lines| has(lines, b"<|=>"))
+            }
+        });
+        Self { segments, ends_with_newline, is_ambiguous }
     }
+}
+
+/// Whether a line looks like the start or the end of a conflict, of any size: the user is asked before the file is
+/// taken as resolved.
+pub fn has_conflict_markers(text: &str) -> bool {
+    text.lines().any(|line| {
+        let first = line.bytes().next().unwrap_or_default();
+        let size = line.bytes().take_while(|&byte| byte == first).count();
+        matches!(first, b'<' | b'>') && size >= 7 && is_marker(line, first, size, true)
+    })
 }
 
 /// `size` times `character`, then the end of the line (a trailing "\r" is allowed) or, for markers that carry a label,

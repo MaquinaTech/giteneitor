@@ -98,7 +98,7 @@ export component MainWindow inherits Window {
             MenuItem {
                 title: @tr("Fetch");
                 shortcut: @keys(Control + Alt + F);
-                enabled: root.commands && !Repo.busy;
+                enabled: root.commands && Repo.readable && !Repo.busy;
                 activated => { Actions.run(Action.fetch); }
             }
             MenuItem {
@@ -110,7 +110,7 @@ export component MainWindow inherits Window {
             MenuItem {
                 title: @tr("Switch Branch…");
                 shortcut: @keys(Control + B);
-                enabled: root.commands;
+                enabled: root.commands && Repo.readable;
                 activated => { Actions.run(Action.switch-branch); }
             }
             MenuItem {
@@ -123,7 +123,7 @@ export component MainWindow inherits Window {
             MenuItem {
                 title: @tr("Stage All");
                 shortcut: @keys(Control + Shift + A);
-                enabled: root.commands && Changes.unstaged > 0;
+                enabled: root.commands && Changes.unstaged > 0 && !Repo.busy;
                 activated => { Actions.run(Action.stage-all); }
             }
             MenuItem {

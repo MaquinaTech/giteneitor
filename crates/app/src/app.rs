@@ -9,8 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use giteneitor_core::{
-    Changes, ConflictSide, Environment, FileChange, GitRunner, RepoWatcher, fuzzy_filter, load_shell_environment,
-    scan_roots,
+    Changes, Environment, FileChange, GitRunner, RepoWatcher, fuzzy_filter, load_shell_environment, scan_roots,
 };
 use slint::{ComponentHandle, SharedString};
 
@@ -107,6 +106,19 @@ pub struct App {
 thread_local! {
     /// For what arrives from other threads.
     static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+}
+
+/// The system wants to end the app. `false` if git is writing somewhere: then the user is asked.
+#[cfg(target_os = "macos")]
+pub fn may_end() -> bool {
+    let Some(app) = APP.with(|slot| slot.borrow().clone()) else { return true };
+    if app.is_busy() {
+        app.show_window();
+        app.quit();
+        return false;
+    }
+    app.save_now();
+    true
 }
 
 impl App {
@@ -208,6 +220,12 @@ impl App {
     /// First what is visible (the selected repository), then the rest, and at the end what is not urgent: looking for
     /// new repositories and reading the shell's environment.
     async fn start_up(self: &Rc<Self>) {
+        // Operations are waiting for it: a repository that takes long to read must not hold them.
+        let is_urgent = self.waits_for_environment.get();
+        if is_urgent {
+            let app = self.clone();
+            spawn(async move { app.load_environment().await });
+        }
         if self.repos.borrow().is_empty() {
             self.scan().await;
             self.restore_selection();
@@ -216,9 +234,13 @@ impl App {
             self.refresh_all().await;
             self.scan().await;
         }
-        if !self.waits_for_environment.get() {
+        if !is_urgent {
             sleep(Duration::from_secs(3)).await;
+            self.load_environment().await;
         }
+    }
+
+    async fn load_environment(self: &Rc<Self>) {
         let environment = blocking(load_shell_environment).await;
         let runner = GitRunner::from_environment(environment.clone());
         for repo in self.repos.borrow().iter() {
@@ -342,8 +364,12 @@ impl App {
             .into_iter()
             .filter(|found| !hidden.contains(&found.path))
             .map(|found| match self.repo(&found.path) {
-                Some(repo) if repo.group == found.group => repo,
-                _ => RepoModel::new(self, found.path, found.group, runner.clone()),
+                // The same one: it may have a message being written, or something running.
+                Some(repo) => {
+                    *repo.group.borrow_mut() = found.group;
+                    repo
+                }
+                None => RepoModel::new(self, found.path, found.group, runner.clone()),
             })
             .collect();
         let is_same = {
@@ -397,9 +423,14 @@ impl App {
         if let Some(repo) = self.selected_repo() {
             repo.refresh(true);
         }
-        let incomplete = self.watcher.borrow().as_ref().map(|watcher| watcher.incomplete()).unwrap_or_default();
+        // Without a watcher nobody says what changed.
+        let incomplete = self.watcher.borrow().as_ref().map(|watcher| watcher.incomplete());
         for repo in self.repos.borrow().iter() {
-            if incomplete.contains(&repo.path) { repo.refresh(false) } else { repo.refresh_if_stale() }
+            if incomplete.as_ref().is_none_or(|incomplete| incomplete.contains(&repo.path)) {
+                repo.refresh(false)
+            } else {
+                repo.refresh_if_stale()
+            }
         }
         let is_older = |last: &Cell<Option<Instant>>, minutes: u64| {
             last.get().is_some_and(|last| last.elapsed() > Duration::from_secs(minutes * 60))
@@ -544,7 +575,7 @@ impl App {
         }
         let entry = |repo: &Rc<RepoModel>| CachedRepo {
             path: repo.path.clone(),
-            group: repo.group.clone(),
+            group: repo.group.borrow().clone(),
             status: repo
                 .status
                 .borrow()
@@ -595,7 +626,8 @@ impl App {
     }
 
     async fn fetch_all(self: &Rc<Self>, quiet: bool) {
-        let repos = self.repos.borrow().clone();
+        let mut repos = self.repos.borrow().clone();
+        repos.retain(|repo| !repo.needs_permission());
         let count = repos.len();
         let failed = Rc::new(RefCell::new(Vec::new()));
         let failures = failed.clone();
@@ -744,6 +776,11 @@ impl App {
 
     fn open_in_editor(&self, path: &Path) {
         let editor = self.editor.borrow();
+        if editor.is_none() && !openers::HAS_TEXT_EDITOR && !path.is_dir() {
+            let message = self.text(|strings| strings.invoke_no_editor());
+            self.toast(ToastStyle::Warning, message, None, None);
+            return;
+        }
         let name = editor.as_ref().map_or_else(|| path.display().to_string(), |editor| editor.name.clone());
         self.report_opening(openers::open_in_editor(editor.as_ref(), path), &name);
     }
@@ -805,6 +842,7 @@ impl App {
             Action::OpenTerminal => self.open_in_terminal(&repo.path),
             Action::ShowInFiles => self.show_in_files(&repo.path),
             Action::OpenWeb => spawn(async move { app.open_repo_web(&repo).await }),
+            Action::AllowPrograms => repo.allow_programs(),
             Action::CreatePullRequest => {
                 if let Some(address) = repo.pull_request_url() {
                     self.open_web(&address);
@@ -818,7 +856,7 @@ impl App {
             Action::CommitAndPush => spawn(async move { repo.commit(true).await }),
             Action::Fetch => spawn(async move { repo.fetch().await }),
             Action::Pull => spawn(async move { repo.pull().await }),
-            Action::Push => spawn(async move { repo.push(false).await }),
+            Action::Push => spawn(async move { repo.push().await }),
             Action::StageAll => spawn(async move { repo.stage_all().await }),
             Action::UnstageAll => spawn(async move { repo.unstage_all().await }),
             Action::AbortOperation => spawn(async move { repo.abort().await }),
@@ -893,10 +931,8 @@ impl App {
                 let changes = selected.into_iter().filter(discardable).map(|(change, _)| change).collect();
                 spawn(async move { repo.discard(changes).await });
             }
-            (FileAction::UseOurs, Some(path), _) => spawn(async move { repo.resolve(path, ConflictSide::Ours).await }),
-            (FileAction::UseTheirs, Some(path), _) => {
-                spawn(async move { repo.resolve(path, ConflictSide::Theirs).await })
-            }
+            (FileAction::UseMine, Some(path), _) => spawn(async move { repo.resolve(path, true).await }),
+            (FileAction::UseIncoming, Some(path), _) => spawn(async move { repo.resolve(path, false).await }),
             (FileAction::MarkResolved, Some(path), _) => spawn(async move { repo.mark_resolved(path).await }),
             (FileAction::OpenEditor, _, Some(file)) => self.open_in_editor(&file),
             (FileAction::ShowInFiles, _, Some(file)) => self.show_in_files(&file),

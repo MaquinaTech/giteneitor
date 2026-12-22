@@ -1,6 +1,6 @@
-import { Button } from "std-widgets.slint";
+import { Button, ScrollView } from "std-widgets.slint";
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Activity, Branches, Operation, Page, Repo } from "state.slint";
+import { Action, Actions, Activity, Branches, Operation, Page, Repo, Sidebar } from "state.slint";
 import { Hint, Icon, IconButton, Label, Pill, Spinner, Splitter, SyncBadge } from "widgets.slint";
 import { ChangesColumn } from "changes.slint";
 import { GroupView } from "group.slint";
@@ -84,7 +84,7 @@ component Toolbar inherits HorizontalLayout {
             }
         }
     }
-    VerticalLayout {
+    if Repo.readable: VerticalLayout {
         alignment: center;
         PillButton {
             property <length> middle: self.absolute-position.x + self.width / 2;
@@ -96,8 +96,8 @@ component Toolbar inherits HorizontalLayout {
             clicked => { Actions.run(Action.switch-branch); }
         }
     }
-    Rectangle { width: 6px; }
-    VerticalLayout {
+    if Repo.readable: Rectangle { width: 6px; }
+    if Repo.readable: VerticalLayout {
         alignment: center;
         IconButton {
             icon: Icons.sync;
@@ -106,7 +106,7 @@ component Toolbar inherits HorizontalLayout {
             clicked => { Actions.run(Action.fetch); }
         }
     }
-    VerticalLayout {
+    if Repo.readable: VerticalLayout {
         alignment: center;
         IconButton {
             icon: Icons.arrow-down;
@@ -116,7 +116,7 @@ component Toolbar inherits HorizontalLayout {
             clicked => { Actions.run(Action.pull); }
         }
     }
-    VerticalLayout {
+    if Repo.readable: VerticalLayout {
         alignment: center;
         IconButton {
             icon: Icons.arrow-up;
@@ -285,6 +285,81 @@ component CleanView inherits Rectangle {
     }
 }
 
+// A repository whose own configuration names programs: they are shown before anything runs them.
+component PermissionView inherits Rectangle {
+    VerticalLayout {
+        // The position keeps the text from deciding the size of what is around it.
+        x: 0px;
+        y: 0px;
+        alignment: center;
+        padding: 32px;
+        spacing: 16px;
+        HorizontalLayout {
+            alignment: center;
+            Icon { source: Icons.lock; size: 34px; tint: Theme.modified; }
+        }
+        Text {
+            horizontal-alignment: center;
+            color: Theme.text;
+            font-size: 19px;
+            font-weight: 600;
+            wrap: word-wrap;
+            text: @tr("Do You Trust This Repository?");
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                max-width: 560px;
+                horizontal-stretch: 1000;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+                color: Theme.secondary;
+                font-size: Theme.font-size;
+                text: @tr("Its own configuration makes git run these programs, even just to read it. That is normal with tools like git-crypt, but a folder from someone you don't know could use it to harm your computer.");
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                max-width: 560px;
+                horizontal-stretch: 1000;
+                height: min(180px, programs.preferred-height + 24px);
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.field;
+                clip: true;
+                scroll := ScrollView {
+                    content-width: self.visible-width;
+                    content-height: programs.height + 20px;
+                    programs := TextInput {
+                        x: 10px;
+                        y: 10px;
+                        width: scroll.visible-width - 20px;
+                        height: self.preferred-height;
+                        text: Repo.programs;
+                        read-only: true;
+                        single-line: false;
+                        wrap: char-wrap;
+                        font-family: Theme.code-font;
+                        font-size: 12px;
+                        color: Theme.text;
+                        accessible-label: @tr("Programs");
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            Button { text: @tr("Show in Folder"); clicked => { Actions.run(Action.show-in-files); } }
+            Button { text: @tr("Trust"); primary: true; clicked => { Actions.run(Action.allow-programs); } }
+        }
+    }
+}
+
 export component RepositoryView inherits Rectangle {
     in-out property <length> column-width;
     callback column-resized;
@@ -296,7 +371,9 @@ export component RepositoryView inherits Rectangle {
         message: @tr("Add a folder that contains your git repositories. Each subfolder becomes a group.");
         Button { text: @tr("Add Folder…"); primary: true; clicked => { Actions.run(Action.add-folder); } }
     }
-    if Repo.page == Page.empty: Hint {
+    // The first search is still going on.
+    if Repo.page == Page.empty && Sidebar.repositories == 0: Spinner { size: 18px; }
+    if Repo.page == Page.empty && Sidebar.repositories > 0: Hint {
         icon: Icons.branch;
         title: @tr("Choose a Repository");
         message: @tr("Select a repository in the sidebar.");
@@ -309,6 +386,7 @@ export component RepositoryView inherits Rectangle {
         Rectangle {
             vertical-stretch: 1;
             if Repo.page == Page.loading: Spinner { size: 18px; }
+            if Repo.page == Page.permission: PermissionView { }
             if Repo.page == Page.error: Hint {
                 icon: Icons.warning;
                 title: @tr("Couldn't Read the Repository");

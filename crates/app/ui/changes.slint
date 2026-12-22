@@ -39,6 +39,7 @@ component SectionHeader inherits HorizontalLayout {
     Rectangle { horizontal-stretch: 1; }
     if entry.count > 0 && entry.kind != ChangeRowKind.conflicts: LinkButton {
         text: root.entry.kind == ChangeRowKind.staged ? @tr("Unstage All") : @tr("Stage All");
+        enabled: !Repo.busy;
         clicked => { Actions.run(root.entry.kind == ChangeRowKind.staged ? Action.unstage-all : Action.stage-all); }
     }
 }
@@ -157,15 +158,18 @@ component ChangesList inherits FocusScope {
         enabled: Changes.selected > 0;
         Menu {
             if Changes.one-conflict: MenuItem {
-                title: Changes.ours-exists ? @tr("Use My Version") : @tr("Accept My Deletion");
-                activated => { Changes.run(FileAction.use-ours); }
+                title: Changes.mine-exists ? @tr("Use My Version") : @tr("Accept My Deletion");
+                enabled: !Repo.busy;
+                activated => { Changes.run(FileAction.use-mine); }
             }
             if Changes.one-conflict: MenuItem {
-                title: Changes.theirs-exists ? @tr("Use Their Version") : @tr("Accept Their Deletion");
-                activated => { Changes.run(FileAction.use-theirs); }
+                title: Changes.incoming-exists ? @tr("Use Incoming Version") : @tr("Accept Incoming Deletion");
+                enabled: !Repo.busy;
+                activated => { Changes.run(FileAction.use-incoming); }
             }
             if Changes.one-conflict: MenuItem {
                 title: @tr("Mark as Resolved");
+                enabled: !Repo.busy;
                 activated => { Changes.run(FileAction.mark-resolved); }
             }
             if Changes.one-conflict: MenuSeparator { }
@@ -375,7 +379,7 @@ export component OperationBanner inherits Rectangle {
         }
         HorizontalLayout {
             spacing: 8px;
-            Button { text: @tr("Abort…"); clicked => { Actions.run(Action.abort-operation); } }
+            Button { text: @tr("Abort…"); enabled: !Repo.busy; clicked => { Actions.run(Action.abort-operation); } }
             Rectangle { horizontal-stretch: 1; }
             Button {
                 text: Repo.operation == Operation.rebase ? @tr("Continue Rebase")

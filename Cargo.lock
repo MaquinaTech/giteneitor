@@ -1405,7 +1405,7 @@ dependencies = [
 
 [[package]]
 name = "giteneitor"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "giteneitor-core",
  "i-slint-backend-testing",
@@ -1423,7 +1423,7 @@ dependencies = [
 
 [[package]]
 name = "giteneitor-core"
-version = "2.0.0"
+version = "2.0.1"
 dependencies = [
  "libc",
  "notify",

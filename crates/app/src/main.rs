@@ -4,6 +4,8 @@
 mod app;
 mod branches;
 mod conflict;
+#[cfg(target_os = "macos")]
+mod dock;
 mod document;
 mod group;
 #[cfg(windows)]
@@ -87,6 +89,8 @@ fn main() -> Result<(), PlatformError> {
     window.show()?;
     #[cfg(not(target_os = "macos"))]
     screen::fit_window(&window);
+    #[cfg(target_os = "macos")]
+    dock::answer_the_system();
     slint::run_event_loop_until_quit()
 }
 

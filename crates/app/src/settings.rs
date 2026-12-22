@@ -18,6 +18,9 @@ pub struct Settings {
     pub root_folders: Vec<String>,
     pub favorites: Vec<String>,
     pub hidden_repos: Vec<String>,
+    /// By repository, the programs of its own configuration that the user allowed. Others ask again.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub allowed_programs: BTreeMap<String, Vec<String>>,
     /// Exact names or patterns (`release/*`).
     pub protected_branches: Vec<String>,
     /// The branch suggested to merge and to create branches from. Empty: the remote's default one.
@@ -44,6 +47,7 @@ impl Default for Settings {
             root_folders: Vec::new(),
             favorites: Vec::new(),
             hidden_repos: Vec::new(),
+            allowed_programs: BTreeMap::new(),
             protected_branches: vec!["main".into(), "master".into()],
             merge_source_branch: String::new(),
             fetch_before_merge: true,
@@ -71,7 +75,10 @@ impl Settings {
                 let home = std::env::home_dir().unwrap_or_default();
                 Self { root_folders: common_code_folders(&home), ..Self::default() }
             }
-            Err(_) => Self::default(),
+            Err(_) => {
+                fs::rename(file, file.with_extension("json.unreadable")).ok();
+                Self::default()
+            }
         }
     }
 

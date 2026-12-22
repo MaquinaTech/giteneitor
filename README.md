@@ -24,7 +24,7 @@ and no CPU while it waits. No Electron and no web view: it is written in Rust.
   Request" for GitHub, GitLab and Bitbucket.
 - **Act on many repositories at once.** Fetch or pull a whole group, or switch every repository in it to the same
   branch, in one action.
-- **Resolve conflicts without an IDE.** Pick mine, theirs or both for each conflict block, then complete the merge,
+- **Resolve conflicts without an IDE.** Pick mine, incoming or both for each conflict block, then complete the merge,
   rebase, cherry-pick or revert.
 - **Your git, untouched.** It runs the `git` your terminal finds first, with
   your config, SSH keys, credential helper and hooks (husky, lint-staged…), so what the agents do in the terminal and
@@ -77,8 +77,17 @@ Treat the numbers as indicative, not as a lab benchmark.
 
 - **Refreshing never runs a repository's fsmonitor hook or diff drivers.** Repositories unzipped or copied from
   elsewhere can set commands in their own `.git/config`. Giteneitor never runs a `core.fsmonitor` hook command (git's
-  builtin monitor is kept), external diff tools or `textconv` drivers. Content filters (`filter.*.clean`, as used by
-  Git LFS) still run when git needs them, exactly as in your terminal.
+  builtin monitor is kept), external diff tools or `textconv` drivers. Reading never uses the network either.
+- **Other programs need your permission.** If a repository's own configuration has content filters, as git-crypt sets
+  up, git runs them just to read it. Giteneitor shows you the commands and doesn't read the repository until you press
+  "Trust", and asks again if they change. Git LFS and the filters of your own configuration don't ask.
+- **What you do yourself runs as in your terminal.** A commit runs the repository's hooks, and a fetch, a pull or a push
+  its ssh command and credential helper. So does the automatic fetch, which is off by default: leave it off if you keep
+  repositories that you don't trust in your folders.
+- **You commit, push and discard what you see.** If an agent switches the branch, or changes the list of files or what is
+  staged, just before your click, Giteneitor does nothing and tells you. A push only sends the branch on the screen.
+- **Code can't hide.** Invisible characters, and those that change the order of the text, are shown by their code
+  (`<U+202E>`) in diffs, conflicts and names.
 - **No accidental conflict markers.** You can't commit or stage files that still contain `<<<<<<<` markers by
   accident: Commit is disabled while conflicts remain, and "Mark as Resolved" checks the file first.
 - **File names are file names.** Paths are passed literally, so discarding `app/[id]/page.tsx` never touches
@@ -120,7 +129,8 @@ Treat the numbers as indicative, not as a lab benchmark.
 - **Remotes:** the remote used for the default branch, the web page and a branch's first push is the branch's upstream
   remote, else `origin`, else the first one. SSH host aliases from `~/.ssh/config` (`git@github-work:org/repo`) open
   the right web page.
-- **Conflicts:** resolve each conflict block (mine, theirs or both) or the whole file. With git's `diff3` or `zdiff3`
+- **Conflicts:** resolve each conflict block (mine, incoming or both) or the whole file. "Mine" is always your work, also
+  in a rebase, where git calls it "theirs". With git's `diff3` or `zdiff3`
   conflict style, the merge base is shown too.
   A banner tracks merges, rebases, cherry-picks, reverts and `git am`, with Continue and Abort.
 - **Groups:** click the name of a group to see all its repositories, fetch or pull them, or switch them all to the same
@@ -177,7 +187,7 @@ cargo build --release     # leaves target/release/giteneitor
 
 Open Settings with ⌘, or Ctrl+,. You can set:
 
-- the folders that contain your repositories (searched 3 levels deep, each subfolder becomes a group). On first
+- the folders that contain your repositories (searched 3 levels deep, each subfolder becomes a group and what is not in one goes under "Other"). On first
   launch these are whichever of `~/Developer`, `~/Projects`, `~/Code`, `~/Repos`, `~/source/repos`, `~/src`,
   `~/dev`, `~/Sites` and `~/GitHub` exist;
 - hidden repositories;
@@ -218,7 +228,7 @@ them if you don't want them.
 Giteneitor is deliberately small. There is no history (log) view, stash, tags or blame yet.
 
 Discovery searches 3 levels below each root folder. It skips hidden folders, symbolic links, packages, and folders
-named `node_modules`, `Pods`, `DerivedData`, `build`, `dist` or `vendor` (a repository with one of those names is
+named `node_modules`, `Pods`, `DerivedData`, `build`, `dist`, `target` or `vendor` (a repository with one of those names is
 still found). It never looks inside a repository, so a root folder that is itself a repository shows only itself.
 
 ## Development

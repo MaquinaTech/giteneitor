@@ -1,6 +1,6 @@
 use giteneitor_core::{DiffHunk, DiffLine, FileDiff, LineKind};
 
-use crate::document::{Document, Kind, Position, Selection, byte_at, displayed, width};
+use crate::document::{Document, Kind, Position, Selection, byte_at, displayed, visible, width};
 
 /// A document from lines that start with their sign, like in a diff.
 fn document(lines: &[&str]) -> Document {
@@ -130,4 +130,18 @@ fn selects_a_word() {
     // The end of the line belongs to its last character.
     assert_eq!(word(document.lines[1].text.len()), ");");
     assert_eq!(document.selected_text(&document.word(Position { line: 2, byte: 0 })), "");
+}
+
+/// Code that hides something, or that is read in another order, shows it.
+#[test]
+fn hidden_characters_are_shown() {
+    let text = "a\rb\u{202e}c\u{200b}d";
+    assert_eq!(displayed(text, 0, text.len()), "a<U+000D>b<U+202E>c<U+200B>d");
+    assert_eq!(width(text), 28);
+    assert_eq!(byte_at(text, 9.0), 2);
+    // Tabs stop after them, and what some languages and emoji need is left alone.
+    assert_eq!(displayed("\r\tx", 0, 3), "<U+000D>    x");
+    assert_eq!(displayed("👩\u{200d}💻é", 0, 13), "👩\u{200d}💻é");
+    assert_eq!(visible("a\nb\tc\u{2066}.txt"), "a<U+000A>b<U+0009>c<U+2066>.txt");
+    assert_eq!(visible("a\u{3164}b\u{e0101}❤\u{fe0f}"), "a<U+3164>b<U+E0101>❤\u{fe0f}");
 }

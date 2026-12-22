@@ -32,6 +32,8 @@ pub enum ErrorKind {
     Timeout,
     /// The user stopped the command.
     Cancelled,
+    /// The repository's own configuration runs programs that the user has not allowed (`Repository::programs`).
+    NeedsPermission,
     Other,
 }
 
@@ -118,6 +120,7 @@ impl fmt::Display for GitError {
             ErrorKind::NothingToCommit => localized("There are no staged changes to commit.", &[]),
             ErrorKind::HookFailed => localized("A git hook rejected the operation. Check the details.", &[]),
             ErrorKind::Cancelled => localized("The operation was cancelled.", &[]),
+            ErrorKind::NeedsPermission => localized("Needs your permission.", &[]),
             // Honest about the cause: the remote may be slow, but so may a pre-push hook running the tests quietly.
             ErrorKind::Timeout => match self.silent_seconds {
                 Some(seconds) if seconds >= 60 => localized(

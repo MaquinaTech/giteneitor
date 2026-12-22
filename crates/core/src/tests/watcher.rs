@@ -229,3 +229,19 @@ fn classifies_events() {
         assert!(changes.rescan == expected && changes.working_tree == expected && changes.repos == expected);
     }
 }
+
+/// `.git` may be a file that points anywhere: only a git folder is watched.
+#[test]
+fn does_not_watch_what_is_not_a_git_folder() {
+    let root = temporary_folder();
+    let (repo, other) = (root.join("repo"), root.join("other"));
+    fs::create_dir_all(&repo).unwrap();
+    fs::create_dir_all(&other).unwrap();
+    write(&repo.join(".git"), &format!("gitdir: {}\n", other.display()));
+    let repos = [repo];
+    assert_eq!(Scope::new(&repos).top_folders().len(), 1);
+    write(&other.join("HEAD"), "ref: refs/heads/main\n");
+    assert_eq!(Scope::new(&repos).top_folders().len(), 1);
+    fs::create_dir_all(other.join("objects")).unwrap();
+    assert_eq!(Scope::new(&repos).top_folders().len(), 2);
+}

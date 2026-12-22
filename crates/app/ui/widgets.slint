@@ -83,15 +83,47 @@ export component IconButton inherits Rectangle {
     Tooltip { text: @markdown("\{root.label}"); }
 }
 
+// Lets the keyboard reach something that is used as a button.
+export component KeyboardArea inherits FocusScope {
+    callback clicked;
+    focus-on-click: false;
+    key-pressed(event) => {
+        if (event.text == " " || event.text == Key.Return) {
+            root.clicked();
+            return accept;
+        }
+        reject
+    }
+}
+
+// Around what has the keyboard, without taking space.
+export component FocusRing inherits Rectangle {
+    Rectangle {
+        x: -3px;
+        y: -1px;
+        width: root.width + 6px;
+        height: root.height + 2px;
+        border-radius: 5px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
 // A small text that acts as a button.
 export component LinkButton inherits Rectangle {
     in property <string> text;
+    in property <bool> enabled: true;
     callback clicked;
     horizontal-stretch: 0;
+    opacity: enabled ? 1 : 0.38;
     accessible-role: button;
     accessible-label: text;
+    accessible-enabled: enabled;
     accessible-action-default => { root.clicked(); }
+    keys := KeyboardArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    if keys.has-focus: FocusRing { }
     TouchArea {
+        enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }

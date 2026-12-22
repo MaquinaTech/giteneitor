@@ -12,6 +12,7 @@ use slint::{ComponentHandle, SharedString};
 
 use super::Folder;
 use crate::app::App;
+use crate::repo::Item;
 use crate::tasks::{Queue, for_each, sleep};
 use crate::ui::*;
 use crate::view;
@@ -311,11 +312,97 @@ fn the_window_works_on_real_repositories() {
         screen.until("the branch changed", || one.git(&["branch", "--show-current"]) == "feature").await;
         assert!(app.palette.borrow().is_none());
 
+        only_what_is_on_the_screen(&screen, &app, &one).await;
+        programs_need_permission(&screen, &app, &root).await;
         tasks_wait_for_each_other().await;
         slint::quit_event_loop().unwrap();
     };
     slint::spawn_local(script).unwrap();
     slint::run_event_loop().unwrap();
+}
+
+/// `one` is on `feature`, without changes, and selected.
+async fn only_what_is_on_the_screen(screen: &Screen, app: &Rc<App>, one: &Repo) {
+    use AccessibleRole::ListItem;
+    let repo = app.selected_repo().unwrap();
+
+    // A commit as soon as a file has been staged has only that file.
+    one.write("a.txt", "staged\n");
+    one.write("new.txt", "new\n");
+    screen.click(ListItem, "one, feature, 2 changed files").await;
+    app.toggle_files(&repo, vec![Item { path: "a.txt".into(), staged: false }]);
+    screen.until("the index", || one.git(&["diff", "--cached", "--name-only"]) == "a.txt" && !repo.is_busy()).await;
+    repo.set_message("Only one".into());
+    repo.commit(false).await;
+    assert_eq!(one.git(&["show", "--format=", "--name-only", "HEAD"]), "a.txt");
+
+    // A file that nobody has seen is not committed.
+    app.set_active(false);
+    one.write("secret.env", "secret\n");
+    let head = one.git(&["rev-parse", "HEAD"]);
+    repo.set_message("Everything".into());
+    repo.commit(false).await;
+    assert_eq!(one.git(&["rev-parse", "HEAD"]), head);
+    assert_eq!(repo.message.borrow().as_str(), "Everything");
+    app.set_active(true);
+    // The user sees it now.
+    screen.until("the new file", || repo.change_count() == 2 && !repo.is_busy()).await;
+    repo.commit(false).await;
+    assert_eq!(one.git(&["status", "--short"]), "");
+
+    // The branch that another program changes right after an operation is noticed.
+    repo.fetch().await;
+    one.git(&["switch", "-qc", "elsewhere"]);
+    screen.until("the new branch", || repo.head().branch.as_deref() == Some("elsewhere")).await;
+
+    // Stopping what is done in a group does not stop what the user started in one of its repositories.
+    let hook = one.0.join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "#!/bin/sh\nsleep 1\n").unwrap();
+    #[cfg(unix)]
+    fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    one.write("a.txt", "slow\n");
+    screen.until("the change", || repo.change_count() == 1 && !repo.is_busy()).await;
+    repo.set_message("Slow".into());
+    let committing = repo.clone();
+    crate::tasks::spawn(async move { committing.commit(false).await });
+    screen.until("the commit", || repo.activity.get() == Activity::Committing).await;
+    app.select_group("team");
+    app.run_in_group(GroupAction::Fetch);
+    app.run_in_group(GroupAction::Stop);
+    screen.until("the commit", || one.git(&["log", "-1", "--format=%s"]) == "Slow").await;
+    screen.until("the end", || app.running_group.borrow().is_none()).await;
+
+    // Another folder changes the names of the groups, but not what was being written.
+    repo.set_message("A draft".into());
+    let team = one.0.parent().unwrap().to_string_lossy().into_owned();
+    app.update_settings(|settings| settings.root_folders.push(team));
+    app.scan().await;
+    assert_eq!(app.repo(&one.0).unwrap().message.borrow().as_str(), "A draft");
+}
+
+/// The configuration of a repository that was not cloned can name programs: nothing runs them without permission.
+async fn programs_need_permission(screen: &Screen, app: &Rc<App>, root: &Folder) {
+    use AccessibleRole::{ListItem, Text};
+    let trap = Repo::new(root, "trap");
+    let marker = root.join("MARKER");
+    trap.write(".gitattributes", "*.txt filter=trap\n");
+    trap.write("a.txt", "one\ntwo\nTHREE\n");
+    let command = format!("touch '{}'; cat", marker.to_string_lossy().replace('\\', "/"));
+    trap.git(&["config", "filter.trap.clean", &command]);
+    app.scan().await;
+    screen.click(ListItem, "trap, Needs your permission").await;
+    screen.sees(Text, "Do You Trust This Repository?").await;
+    let programs = screen.0.global::<crate::ui::Repo>().get_programs();
+    assert_eq!(programs.as_str(), format!("filter.trap.clean = {command}"));
+    app.selected_repo().unwrap().fetch().await;
+    assert!(!marker.exists());
+    screen.button("Trust").await;
+    screen.sees(ListItem, "trap, feature, 2 changed files").await;
+    assert!(marker.exists());
+    // Another command asks again.
+    trap.git(&["config", "filter.trap.clean", "cat"]);
+    screen.sees(ListItem, "trap, Needs your permission").await;
 }
 
 async fn tasks_wait_for_each_other() {

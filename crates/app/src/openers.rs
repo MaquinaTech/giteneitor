@@ -34,12 +34,18 @@ pub fn terminal(settings: &Settings) -> Option<App> {
     settings.terminal_app_path.as_ref().map(|path| App::new(path.into())).or_else(system::terminal)
 }
 
+/// Without a known editor, one that comes with the system opens the file. Never the app that the system chooses for it:
+/// that would run a script or a program. A folder is only shown.
 pub fn open_in_editor(app: Option<&App>, path: &Path) -> io::Result<()> {
     match app {
         Some(app) => system::open_with(app, path),
-        None => system::open(path),
+        None if path.is_dir() => system::reveal(path),
+        None => system::open_text(path),
     }
 }
+
+/// The system has an editor of its own.
+pub const HAS_TEXT_EDITOR: bool = cfg!(any(target_os = "macos", windows));
 
 pub fn open_in_terminal(app: Option<&App>, folder: &Path) -> io::Result<()> {
     let app = app.ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
@@ -99,6 +105,10 @@ mod system {
 
     pub fn open(target: &Path) -> io::Result<()> {
         start(Command::new("/usr/bin/open").arg(target))
+    }
+
+    pub fn open_text(file: &Path) -> io::Result<()> {
+        start(Command::new("/usr/bin/open").arg("-t").arg(file))
     }
 
     pub fn open_with(app: &App, path: &Path) -> io::Result<()> {
@@ -174,6 +184,11 @@ mod system {
         if result as isize > 32 { Ok(()) } else { Err(io::Error::last_os_error()) }
     }
 
+    pub fn open_text(file: &Path) -> io::Result<()> {
+        let system = std::env::var_os("SystemRoot").ok_or(io::ErrorKind::NotFound)?;
+        start(Command::new(PathBuf::from(system).join(r"System32\notepad.exe")).arg(file))
+    }
+
     pub fn open_with(app: &App, path: &Path) -> io::Result<()> {
         start(Command::new(&app.path).arg(path))
     }
@@ -181,7 +196,8 @@ mod system {
     pub fn open_terminal(app: &App, folder: &Path) -> io::Result<()> {
         let mut command = Command::new(&app.path);
         if app.path.file_name().is_some_and(|name| name == "wt.exe") {
-            command.arg("-d").arg(folder);
+            // Its own folder by its short name: a `;` in the full one would start another command.
+            command.args(["-d", "."]);
         }
         start(command.current_dir(folder).creation_flags(CREATE_NEW_CONSOLE))
     }
@@ -238,6 +254,11 @@ mod system {
 
     pub fn open(target: &Path) -> io::Result<()> {
         start(Command::new("xdg-open").arg(target))
+    }
+
+    /// There is no common one.
+    pub fn open_text(_: &Path) -> io::Result<()> {
+        Err(io::ErrorKind::NotFound.into())
     }
 
     pub fn open_with(app: &App, path: &Path) -> io::Result<()> {

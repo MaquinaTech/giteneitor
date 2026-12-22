@@ -151,11 +151,56 @@ fn widened(line: &[char], mut start: usize, mut end: usize) -> Part {
 
 const TAB: usize = 4;
 
+/// Characters that would be invisible, or would show the text in an order that is not the one of the file, are drawn as
+/// their code: `<U+202E>`. Line ends and tabs are not among them, nor the joiners that some languages and emoji need.
+fn is_hidden(character: char) -> bool {
+    match character {
+        '\t' | '\n' => false,
+        '\u{ad}'
+        | '\u{34f}'
+        | '\u{61c}'
+        | '\u{115f}'
+        | '\u{1160}'
+        | '\u{17b4}'
+        | '\u{17b5}'
+        | '\u{180e}'
+        | '\u{200b}'
+        | '\u{200e}'
+        | '\u{200f}'
+        | '\u{2028}'..='\u{202e}'
+        | '\u{2060}'..='\u{206f}'
+        | '\u{3164}'
+        | '\u{feff}'
+        | '\u{ffa0}'
+        | '\u{fff9}'..='\u{fffb}'
+        | '\u{e0000}'..='\u{e0fff}' => true,
+        _ => character.is_control(),
+    }
+}
+
+fn code_of(character: char) -> String {
+    format!("<U+{:04X}>", u32::from(character))
+}
+
+/// A name or another short text in a single line, without hidden characters.
+pub fn visible(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    for character in text.chars() {
+        if is_hidden(character) || matches!(character, '\t' | '\n') {
+            result.push_str(&code_of(character));
+        } else {
+            result.push(character);
+        }
+    }
+    result
+}
+
 /// Columns that a character takes in the code font when it starts at `column`.
 fn columns_of(character: char, column: usize) -> usize {
     match character {
         '\t' => TAB - column % TAB,
-        '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe00}'..='\u{fe0f}' => 0,
+        _ if is_hidden(character) => code_of(character).len(),
+        '\u{300}'..='\u{36f}' | '\u{200c}' | '\u{200d}' | '\u{fe00}'..='\u{fe0f}' => 0,
         '\u{1100}'..='\u{115f}'
         | '\u{2e80}'..='\u{a4cf}'
         | '\u{ac00}'..='\u{d7a3}'
@@ -173,7 +218,7 @@ pub fn width(text: &str) -> usize {
     text.chars().fold(0, |column, character| column + columns_of(character, column))
 }
 
-/// `text[from..to]` as it is drawn: tabs become spaces up to the next stop.
+/// `text[from..to]` as it is drawn: tabs become spaces up to the next stop, and hidden characters their code.
 pub fn displayed(text: &str, from: usize, to: usize) -> String {
     let mut column = width(&text[..from]);
     let mut result = String::with_capacity(to - from);
@@ -181,6 +226,8 @@ pub fn displayed(text: &str, from: usize, to: usize) -> String {
         let columns = columns_of(character, column);
         if character == '\t' {
             result.extend(std::iter::repeat_n(' ', columns));
+        } else if is_hidden(character) {
+            result.push_str(&code_of(character));
         } else {
             result.push(character);
         }

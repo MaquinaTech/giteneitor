@@ -263,6 +263,8 @@ export component GroupView inherits VerticalLayout {
     }
     Rectangle { height: 1px; background: Theme.border; }
     VerticalLayout {
+        // All the room is for the list, also when it is short.
+        vertical-stretch: 0;
         padding: 16px;
         spacing: 14px;
         HorizontalLayout {

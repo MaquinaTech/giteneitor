@@ -5,13 +5,13 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use giteneitor_core::{Branch, ChangeKind, Choice as Side, ConflictKind, FileChange, Operation as GitOperation};
+use giteneitor_core::{Branch, ChangeKind, ConflictKind, FileChange, Operation as GitOperation};
 use slint::{ComponentHandle, Global, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 
 use crate::app::App;
 use crate::branches::{Choice, age};
 use crate::conflict::Conflict as OpenConflict;
-use crate::document::{Document, Kind, Selection, displayed, width};
+use crate::document::{Document, Kind, Selection, displayed, visible, width};
 use crate::group::common_branch;
 use crate::openers;
 use crate::repo::{DiffState, Item, LoadedDiff, RepoModel, folder_of};
@@ -115,6 +115,8 @@ impl Model for DiffModel {
 
 pub struct View {
     sidebar: Rc<VecModel<SidebarRow>>,
+    /// Where the arrows went last.
+    sidebar_row: Cell<usize>,
     branches: Rc<VecModel<BranchRow>>,
     changes: Rc<VecModel<ChangeRow>>,
     history: Rc<VecModel<SharedString>>,
@@ -136,6 +138,7 @@ impl View {
     pub fn new(window: &MainWindow) -> Self {
         let view = Self {
             sidebar: Rc::default(),
+            sidebar_row: Cell::default(),
             branches: Rc::default(),
             changes: Rc::default(),
             history: Rc::default(),
@@ -224,19 +227,24 @@ impl View {
             }
             // By group, ignoring case; those without a group go last.
             let mut sorted: Vec<&Rc<RepoModel>> = repos.iter().collect();
-            sorted.sort_by_key(|repo| (repo.group.is_none(), repo.group.as_ref().map(|group| group.to_lowercase())));
-            let mut last: Option<&Option<String>> = None;
+            sorted.sort_by_key(|repo| {
+                let group = repo.group.borrow();
+                (group.is_none(), group.as_ref().map(|group| group.to_lowercase()))
+            });
+            let mut last: Option<Option<String>> = None;
             for repo in sorted {
-                if last != Some(&repo.group) {
-                    rows.push(match &repo.group {
+                let group = repo.group.borrow().clone();
+                if last.as_ref() != Some(&group) {
+                    rows.push(match &group {
                         Some(group) => {
                             let open = app.group.borrow();
                             let selected = open.as_ref().is_some_and(|open| open.name == *group);
-                            SidebarRow { selected, ..header(SidebarRowKind::Group, group) }
+                            let row = header(SidebarRowKind::Group, &visible(group));
+                            SidebarRow { selected, id: group.into(), ..row }
                         }
                         None => header(SidebarRowKind::Other, ""),
                     });
-                    last = Some(&repo.group);
+                    last = Some(group);
                 }
                 rows.push(sidebar_row(app, repo, false));
             }
@@ -255,16 +263,19 @@ impl View {
         sidebar.set_scanning(app.is_scanning.get());
     }
 
-    /// Selects the repository `step` rows away in the sidebar, and returns its row.
+    /// Selects the repository `step` rows away in the sidebar, and returns its row. A favorite is in two rows: it goes on
+    /// from the one where it was.
     fn move_in_sidebar(&self, app: &Rc<App>, step: i32) -> i32 {
         let rows: Vec<(usize, SidebarRow)> =
             self.sidebar.iter().enumerate().filter(|(_, row)| row.kind == SidebarRowKind::Repository).collect();
-        let current = rows.iter().position(|(_, row)| row.selected);
+        let is_last = |(index, row): &(usize, SidebarRow)| row.selected && *index == self.sidebar_row.get();
+        let current = rows.iter().position(is_last).or_else(|| rows.iter().position(|(_, row)| row.selected));
         let next = match current {
             Some(index) => index.saturating_add_signed(step as isize).min(rows.len() - 1),
             None => 0,
         };
         let Some((index, row)) = rows.get(next) else { return 0 };
+        self.sidebar_row.set(*index);
         app.select(Some(PathBuf::from(row.id.as_str())));
         *index as i32
     }
@@ -294,7 +305,7 @@ impl View {
         sync(&self.group, repos.iter().map(row).collect());
         sync(&self.suggestions, group.suggestions(&repos).into_iter().map(SharedString::from).collect());
         let count = |test: &dyn Fn(&RepoModel) -> bool| repos.iter().filter(|repo| test(repo)).count() as i32;
-        ui.set_name(group.name.as_str().into());
+        ui.set_name(visible(&group.name).into());
         ui.set_with_changes(count(&|repo| repo.change_count() > 0));
         ui.set_to_push(count(&|repo| repo.head().ahead > 0));
         ui.set_to_pull(count(&|repo| repo.head().behind > 0));
@@ -336,8 +347,8 @@ impl View {
             BranchRow {
                 kind: BranchRowKind::Branch,
                 id: branch.reference.as_str().into(),
-                name: branch.name.as_str().into(),
-                subject: branch.subject.as_str().into(),
+                name: visible(&branch.name).into(),
+                subject: visible(&branch.subject).into(),
                 age,
                 age_unit,
                 ahead: branch.ahead as i32,
@@ -451,8 +462,10 @@ impl View {
         };
         changes.set_one_conflict(conflict.is_some());
         let conflict = conflict.flatten();
-        changes.set_ours_exists(conflict.is_none_or(|kind| kind.ours_exists()));
-        changes.set_theirs_exists(conflict.is_none_or(|kind| kind.theirs_exists()));
+        let exists =
+            |ours: bool| conflict.is_none_or(|kind| if ours { kind.ours_exists() } else { kind.theirs_exists() });
+        changes.set_mine_exists(exists(!repo.is_rebase()));
+        changes.set_incoming_exists(exists(repo.is_rebase()));
     }
 
     /// The file in a row of the changes list.
@@ -510,9 +523,9 @@ impl View {
         };
         if let Some((change, staged)) = &selected {
             let folder = folder_of(change.path.trim_end_matches('/'));
-            diff.set_folder(if folder.is_empty() { "".into() } else { format!("{folder}/").into() });
-            diff.set_name(change.file_name().into());
-            diff.set_original(change.original_path.as_deref().unwrap_or_default().into());
+            diff.set_folder(if folder.is_empty() { "".into() } else { format!("{}/", visible(folder)).into() });
+            diff.set_name(visible(change.file_name()).into());
+            diff.set_original(visible(change.original_path.as_deref().unwrap_or_default()).into());
             let kind = if *staged { change.staged } else { change.unstaged };
             diff.set_status(file_status(kind.unwrap_or(ChangeKind::Modified)));
             diff.set_staged(*staged);
@@ -598,9 +611,11 @@ impl View {
         ui.set_chosen(conflict.as_ref().map_or(0, |conflict| conflict.chosen()) as i32);
         let kind = repo.selected_change().and_then(|(change, _)| change.conflict);
         ui.set_note(match kind {
-            Some(ConflictKind::DeletedByThem) => ConflictNote::DeletedByThem,
-            Some(ConflictKind::DeletedByUs) => ConflictNote::DeletedByUs,
             Some(ConflictKind::BothDeleted) => ConflictNote::BothDeleted,
+            Some(kind @ (ConflictKind::DeletedByUs | ConflictKind::DeletedByThem)) => {
+                let by_me = (kind == ConflictKind::DeletedByUs) != repo.is_rebase();
+                if by_me { ConflictNote::DeletedByMine } else { ConflictNote::DeletedByIncoming }
+            }
             _ => ConflictNote::NoText,
         });
         if self.draw_conflict(conflict) {
@@ -690,7 +705,11 @@ fn render_repo(app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
     let has_status = repo.status.borrow().is_some();
     let error = repo.error.borrow().clone();
     let has_failed = error.is_some() && (!has_status || !repo.path.exists());
-    ui.set_page(if has_failed {
+    let programs = repo.programs.borrow();
+    ui.set_programs(programs.iter().map(|program| visible(program)).collect::<Vec<_>>().join("\n").into());
+    ui.set_page(if !programs.is_empty() {
+        Page::Permission
+    } else if has_failed {
         Page::Error
     } else if !has_status {
         Page::Loading
@@ -700,8 +719,8 @@ fn render_repo(app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
         Page::Changes
     });
     ui.set_error(error.unwrap_or_default().into());
-    ui.set_name(repo.name.as_str().into());
-    ui.set_group(repo.group.as_deref().unwrap_or_default().into());
+    ui.set_name(visible(&repo.name).into());
+    ui.set_group(visible(repo.group.borrow().as_deref().unwrap_or_default()).into());
     ui.set_activity(repo.activity.get());
     ui.set_operation(match repo.operation.get() {
         None => Operation::None,
@@ -711,9 +730,9 @@ fn render_repo(app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
         Some(GitOperation::Revert) => Operation::Revert,
         Some(GitOperation::ApplyMailbox) => Operation::ApplyMailbox,
     });
-    ui.set_branch(head.branch.unwrap_or_default().into());
+    ui.set_branch(visible(&head.branch.unwrap_or_default()).into());
     ui.set_protected(repo.is_on_protected_branch());
-    ui.set_upstream(head.upstream.unwrap_or_default().into());
+    ui.set_upstream(visible(&head.upstream.unwrap_or_default()).into());
     ui.set_upstream_gone(head.upstream_gone);
     ui.set_has_commits(head.commit.is_some());
     ui.set_ahead(head.ahead as i32);
@@ -745,16 +764,12 @@ fn sidebar_row(app: &App, repo: &RepoModel, with_group: bool) -> SidebarRow {
     SidebarRow {
         kind: SidebarRowKind::Repository,
         id: repo.path.to_string_lossy().as_ref().into(),
-        name: repo.name.as_str().into(),
-        group: repo.group.as_deref().filter(|_| with_group).unwrap_or_default().into(),
-        detail: error
-            .as_deref()
-            .or(head.branch.as_deref())
-            .unwrap_or_default()
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .into(),
+        name: visible(&repo.name).into(),
+        group: visible(repo.group.borrow().as_deref().filter(|_| with_group).unwrap_or_default()).into(),
+        detail: visible(
+            error.as_deref().or(head.branch.as_deref()).unwrap_or_default().lines().next().unwrap_or_default(),
+        )
+        .into(),
         icon,
         ahead: head.ahead as i32,
         behind: head.behind as i32,
@@ -786,9 +801,9 @@ fn file_row(change: &FileChange, kind: ChangeKind, state: StageState, selected: 
         kind: ChangeRowKind::File,
         count: 0,
         path: change.path.as_str().into(),
-        name: change.file_name().into(),
-        folder: folder_of(change.path.trim_end_matches('/')).into(),
-        original: change.original_path.as_deref().filter(|_| is_moved).unwrap_or_default().into(),
+        name: visible(change.file_name()).into(),
+        folder: visible(folder_of(change.path.trim_end_matches('/'))).into(),
+        original: visible(change.original_path.as_deref().filter(|_| is_moved).unwrap_or_default()).into(),
         status: file_status(kind),
         state,
         selected,
@@ -998,14 +1013,8 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
             });
         };
     }
-    let side = |choice| match choice {
-        ConflictChoice::None => None,
-        ConflictChoice::Ours => Some(Side::Ours),
-        ConflictChoice::Theirs => Some(Side::Theirs),
-        ConflictChoice::Both => Some(Side::Both),
-    };
-    on_conflict!(on_choose, |conflict, block, choice| conflict.choose(block as usize, side(choice)));
-    on_conflict!(on_choose_all, |conflict, choice| conflict.choose_all(side(choice)));
+    on_conflict!(on_choose, |conflict, block, choice| conflict.choose(block as usize, choice));
+    on_conflict!(on_choose_all, |conflict, choice| conflict.choose_all(choice));
     on_conflict!(on_unfold, |conflict, segment| conflict.unfold(segment as usize));
     on_conflict!(on_toggle_base, |conflict, segment| conflict.toggle_base(segment as usize));
     on!(Conflict, on_save, |app| {

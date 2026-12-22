@@ -1,7 +1,7 @@
 [package]
 name = "giteneitor-core"
 description = "Giteneitor's git engine for macOS, Windows and Linux: runs the user's own git and reads its output"
-version = "2.0.0"
+version = "2.0.1"
 publish = false
 edition.workspace = true
 license.workspace = true

@@ -7,6 +7,7 @@ use giteneitor_core::fuzzy_filter;
 use slint::{ComponentHandle, SharedString};
 
 use crate::app::App;
+use crate::document::visible;
 use crate::repo::RepoModel;
 use crate::tasks::spawn;
 use crate::ui::{Action, PaletteIcon, Repo, Strings};
@@ -139,24 +140,33 @@ impl App {
             // The names that depend on the user's apps and on the remote are those of the menus.
             let ui = window.global::<Repo>();
             let title = |action| strings.invoke_palette_action(action, ui.get_editor(), ui.get_terminal());
-            items.extend(actions.map(|(action, icon)| item(Command::Run(action), icon, title(action), &repo.name)));
+            items.extend(
+                actions.map(|(action, icon)| item(Command::Run(action), icon, title(action), &visible(&repo.name))),
+            );
         }
         let repos = self.repos.borrow();
-        let mut groups: Vec<(&str, i32)> = Vec::new();
-        for group in repos.iter().filter_map(|repo| repo.group.as_deref()) {
+        let mut groups: Vec<(String, i32)> = Vec::new();
+        for group in repos.iter().filter_map(|repo| repo.group.borrow().clone()) {
             match groups.iter_mut().find(|(name, _)| *name == group) {
                 Some((_, count)) => *count += 1,
                 None => groups.push((group, 1)),
             }
         }
         for (group, count) in groups {
-            let (title, subtitle) = (strings.invoke_whole_group(group.into()), strings.invoke_group_size(count));
-            items.push(item(Command::Group(group.into()), PaletteIcon::Group, title, &subtitle));
+            let (title, subtitle) =
+                (strings.invoke_whole_group(visible(&group).into()), strings.invoke_group_size(count));
+            items.push(item(Command::Group(group), PaletteIcon::Group, title, &subtitle));
         }
         for repo in repos.iter() {
-            let details: Vec<String> = [repo.group.clone(), repo.head().branch].into_iter().flatten().collect();
+            let details: Vec<String> =
+                [repo.group.borrow().clone(), repo.head().branch].into_iter().flatten().collect();
             let command = Command::Repository(repo.path.clone());
-            items.push(item(command, PaletteIcon::Repository, repo.name.as_str().into(), &details.join(" · ")));
+            items.push(item(
+                command,
+                PaletteIcon::Repository,
+                visible(&repo.name).into(),
+                &visible(&details.join(" · ")),
+            ));
         }
         if let Some(repo) = selected.filter(|repo| repo.operation.get().is_none() && !repo.is_busy()) {
             let branches = repo.branches.borrow();
@@ -168,12 +178,12 @@ impl App {
             };
             for branch in branches.iter().filter(shown) {
                 let icon = if branch.is_remote() { PaletteIcon::RemoteBranch } else { PaletteIcon::Branch };
-                let title = strings.invoke_switch_to(branch.name.as_str().into());
+                let title = strings.invoke_switch_to(visible(&branch.name).into());
                 items.push(item(
                     Command::Branch(branch.reference.clone()),
                     icon,
                     title,
-                    &strings.invoke_branch_of(repo.name.as_str().into()),
+                    &strings.invoke_branch_of(visible(&repo.name).into()),
                 ));
             }
         }

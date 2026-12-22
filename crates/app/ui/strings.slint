@@ -69,6 +69,7 @@ export global Strings {
         count == 0 ? @tr("All up to date")
             : @tr("{n} repository with pending work" | "{n} repositories with pending work" % count)
     }
+    pure public function no-editor() -> string { @tr("No editor was found. Choose one in Settings.") }
     pure public function app-prompt() -> string { @tr("Choose an app.") }
     pure public function folder-prompt() -> string { @tr("Choose a folder that contains your repositories.") }
 
@@ -87,6 +88,9 @@ export global Strings {
         @tr("Discard changes in {n} file?" | "Discard changes in {n} files?" % count)
     }
     pure public function discard-message() -> string { @tr("This can't be undone. New files will be deleted.") }
+    pure public function not-discarded() -> string {
+        @tr("Nothing was discarded: the files changed in the meantime. Check them and try again.")
+    }
     pure public function abort() -> string { @tr("Abort") }
     pure public function abort-question() -> string { @tr("Abort the operation in progress?") }
     pure public function abort-message() -> string {
