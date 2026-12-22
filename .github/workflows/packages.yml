@@ -105,20 +105,19 @@ jobs:
           compression-level: 0
       - name: Install, open and uninstall
         env:
-          MSYS_NO_PATHCONV: 1
           THEN: |
             timeout 20 "$APP" || { echo "A second copy did not leave its place to the first." >&2; exit 1; }
             kill -0 $PID
-            if "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES; then echo "It was replaced while running." >&2; exit 1; fi
+            if MSYS_NO_PATHCONV=1 "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES; then echo "It was replaced while running." >&2; exit 1; fi
             echo "✓ One copy at a time, and it is not replaced while it runs."
         run: |
           export SETUP="$(echo "$PWD"/target/packages/*-setup.exe)"
-          "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES
+          MSYS_NO_PATHCONV=1 "$SETUP" /VERYSILENT /SUPPRESSMSGBOXES
           FOLDER="$(cygpath "$LOCALAPPDATA")/Programs/Giteneitor"
           ls "$FOLDER" "$(cygpath "$APPDATA")/Microsoft/Windows/Start Menu/Programs"
           ./scripts/try-package.sh "$FOLDER/Giteneitor.exe" "$PWD/pictures/windows.png"
           sleep 2
-          "$FOLDER/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+          MSYS_NO_PATHCONV=1 "$FOLDER/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
           for _ in 1 2 3 4 5 6 7 8 9 10; do [[ -e "$FOLDER/Giteneitor.exe" ]] || break; sleep 1; done
           test ! -e "$FOLDER/Giteneitor.exe"
       - uses: actions/upload-artifact@v4

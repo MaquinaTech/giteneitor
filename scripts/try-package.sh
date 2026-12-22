@@ -18,8 +18,9 @@ esac
 
 rm -rf "$DEMO" "$CONFIG" "$CACHE"
 for repo in web-app api-server; do
-    git init -q -b main "$DEMO/shop/$repo"
+    mkdir -p "$DEMO/shop/$repo"
     cd "$DEMO/shop/$repo"
+    git init -q -b main
     printf 'one\ntwo\nthree\n' > notes.txt
     git add . && git -c user.name=Demo -c user.email=demo@example.com commit -qm "First version"
     printf 'one\n2\nthree\nfour\n' > notes.txt
@@ -29,6 +30,7 @@ ROOT="$DEMO"
 if command -v cygpath > /dev/null; then ROOT="$(cygpath -m "$DEMO")"; fi
 mkdir -p "$CONFIG"
 printf '{"rootFolders":["%s"],"showMenuBarExtra":true}' "$ROOT" > "$CONFIG/settings.json"
+printf '{"selected":"%s/shop/web-app"}' "$ROOT" > "$CONFIG/window.json"
 
 "$APP" > "$DEMO/log.txt" 2>&1 &
 PID=$!
