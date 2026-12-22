@@ -318,13 +318,15 @@ fn a_worktree_with_work_that_cannot_be_saved_is_not_deleted() {
     assert!(delete().unwrap_err().contains("in no branch"));
     run(&["tag", "kept"]);
 
-    // git does not allow this name.
-    write(&folder.join("git~1"), "precious\n");
-    assert!(delete().unwrap_err().contains("git~1"));
-    let status = worktree.status(UntrackedFiles::All).unwrap();
-    assert!(worktree.discard_saving(&status.changes).is_err());
-    assert_eq!(fs::read_to_string(folder.join("git~1")).unwrap(), "precious\n");
-    fs::remove_file(folder.join("git~1")).unwrap();
+    // git does not allow this name. On Windows it is another name of `.git` itself.
+    if !cfg!(windows) {
+        write(&folder.join("git~1"), "precious\n");
+        assert!(delete().unwrap_err().contains("git~1"));
+        let status = worktree.status(UntrackedFiles::All).unwrap();
+        assert!(worktree.discard_saving(&status.changes).is_err());
+        assert_eq!(fs::read_to_string(folder.join("git~1")).unwrap(), "precious\n");
+        fs::remove_file(folder.join("git~1")).unwrap();
+    }
     assert_eq!(delete(), Ok(None));
 }
 
