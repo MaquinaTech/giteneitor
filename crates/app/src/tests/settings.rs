@@ -10,7 +10,7 @@ const FROM_SWIFT: &str = r#"{
     "rootFolders": ["/Users/x/Projects"], "favorites": ["/Users/x/Projects/a"], "hiddenRepos": [],
     "protectedBranches": ["main", "release/*"], "mergeSourceBranch": "develop",
     "fetchBeforeMerge": false, "autoFetchMinutes": 15, "editorAppPath": "/Applications/Zed.app",
-    "commitHistory": ["fix: one"], "codeFontSize": 13, "showInMenuBar": true, "onlyInSwift": {"a": [1, 2]}
+    "commitHistory": ["fix: one"], "codeFontSize": 13, "showMenuBarExtra": true, "onlyInSwift": {"a": [1, 2]}
 }"#;
 
 #[test]
@@ -23,6 +23,7 @@ fn reads_and_keeps_the_preferences_of_the_swift_app() {
     assert_eq!((settings.auto_fetch_minutes, settings.code_font_size), (15, 13.0));
     assert_eq!((settings.merge_source_branch.as_str(), settings.fetch_before_merge), ("develop", false));
     assert_eq!(settings.editor_app_path.as_deref(), Some("/Applications/Zed.app"));
+    assert!(settings.show_menu_bar_extra);
 
     // What this version does not know survives.
     settings::write(&file, &settings).unwrap();

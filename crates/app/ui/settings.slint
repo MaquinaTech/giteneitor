@@ -186,6 +186,17 @@ export component SettingsOverlay inherits Backdrop {
                     }
 
                     Rectangle { height: 6px; }
+                    Title { text: @tr("Window"); }
+                    Box {
+                        CheckBox {
+                            text: Preferences.has-menu-bar ? @tr("Show in the menu bar") : @tr("Show in the system tray");
+                            checked: Preferences.in-tray;
+                            toggled => { Preferences.set-in-tray(self.checked); }
+                        }
+                        Note { text: @tr("It shows what is pending, and closing the window keeps the app running."); }
+                    }
+
+                    Rectangle { height: 6px; }
                     Title { text: @tr("Apps"); }
                     Box {
                         AppSetting {

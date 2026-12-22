@@ -8,9 +8,10 @@ import { AboutOverlay, DialogOverlay, ToastsOverlay } from "overlays.slint";
 import { BranchesOverlay } from "branches.slint";
 import { PaletteOverlay } from "palette.slint";
 import { SettingsOverlay } from "settings.slint";
+import { Tray, TrayRow } from "tray.slint";
 import { Strings } from "strings.slint";
 
-export { Actions, Branches, Changes, ClipboardState, Commit, Conflict, Dialog, Diff, Group, Palette, Preferences, Repo, Sidebar, Strings, Theme, Toasts }
+export { Actions, Branches, Changes, ClipboardState, Commit, Conflict, Dialog, Diff, Group, Palette, Preferences, Repo, Sidebar, Strings, Theme, Toasts, Tray, TrayRow }
 
 export component MainWindow inherits Window {
     in-out property <length> sidebar-width: 270px;

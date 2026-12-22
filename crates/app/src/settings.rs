@@ -25,6 +25,8 @@ pub struct Settings {
     pub fetch_before_merge: bool,
     /// 0 = off.
     pub auto_fetch_minutes: u32,
+    /// An icon in the menu bar or in the system tray.
+    pub show_menu_bar_extra: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_app_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -46,6 +48,7 @@ impl Default for Settings {
             merge_source_branch: String::new(),
             fetch_before_merge: true,
             auto_fetch_minutes: 0,
+            show_menu_bar_extra: false,
             editor_app_path: None,
             terminal_app_path: None,
             commit_history: Vec::new(),

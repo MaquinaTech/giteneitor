@@ -1,0 +1,39 @@
+import { Palette } from "std-widgets.slint";
+
+export struct TrayRow {
+    id: string,
+    title: string,
+}
+
+// The icon in the menu bar (macOS) or in the system tray: what is pending, without opening the window.
+export component Tray inherits SystemTrayIcon {
+    in property <[TrayRow]> rows;
+    in property <string> summary;
+    // The appearance of the bar is known (macOS).
+    in property <bool> follows-bar;
+    callback open(id: string);
+    callback show-window();
+    callback fetch-all();
+    callback quit();
+
+    // Next to the icon on macOS; elsewhere, the name that lists of icons show.
+    title: root.follows-bar ? "" : "Giteneitor";
+    tooltip: "Giteneitor · " + summary;
+    // The bars of Windows and Linux may be dark in a light desktop: there it has a color that is seen on any.
+    icon: !root.follows-bar ? @image-url("icons/tray-color.svg")
+        : Palette.color-scheme == ColorScheme.dark ? @image-url("icons/tray-white.svg") : @image-url("icons/tray-black.svg");
+    clicked => { root.show-window(); }
+
+    Menu {
+        MenuItem { title: root.summary; enabled: false; }
+        for row in root.rows: MenuItem {
+            title: row.title;
+            activated => { root.open(row.id); }
+        }
+        MenuSeparator { }
+        MenuItem { title: @tr("Fetch All"); activated => { root.fetch-all(); } }
+        MenuItem { title: @tr("Open Giteneitor"); activated => { root.show-window(); } }
+        MenuSeparator { }
+        MenuItem { title: @tr("Quit Giteneitor"); activated => { root.quit(); } }
+    }
+}

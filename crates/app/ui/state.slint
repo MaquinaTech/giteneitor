@@ -391,6 +391,9 @@ export global Preferences {
     in property <bool> fetch-before-merge;
     // Minutes. 0: off.
     in property <int> auto-fetch;
+    in property <bool> in-tray;
+    // Where the icon is: the menu bar of macOS, or the system tray.
+    in property <bool> has-menu-bar;
     in property <string> editor;
     in property <string> terminal;
     in property <bool> custom-editor;
@@ -401,6 +404,7 @@ export global Preferences {
     callback set-merge-source(name: string);
     callback set-fetch-before-merge(fetch: bool);
     callback set-auto-fetch(minutes: int);
+    callback set-in-tray(shown: bool);
     callback choose-editor();
     callback choose-terminal();
     callback reset-editor();

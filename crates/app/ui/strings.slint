@@ -65,6 +65,10 @@ export global Strings {
             : action == Action.create-pull-request ? @tr("Create Pull Request")
             : action == Action.fetch-all ? @tr("Fetch All Repositories") : @tr("Look for Repositories Again")
     }
+    pure public function pending(count: int) -> string {
+        count == 0 ? @tr("All up to date")
+            : @tr("{n} repository with pending work" | "{n} repositories with pending work" % count)
+    }
     pure public function app-prompt() -> string { @tr("Choose an app.") }
     pure public function folder-prompt() -> string { @tr("Choose a folder that contains your repositories.") }
 

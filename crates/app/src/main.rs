@@ -13,6 +13,7 @@ mod settings;
 mod tasks;
 #[cfg(test)]
 mod tests;
+mod tray;
 mod view;
 
 /// The interface, generated from `ui/app.slint`.
@@ -61,12 +62,12 @@ fn main() -> Result<(), PlatformError> {
         EventResult::Propagate
     });
     window.window().on_close_requested(move || {
-        app.quit();
+        app.close_window();
         CloseRequestResponse::KeepWindowShown
     });
 
     window.show()?;
-    slint::run_event_loop()
+    slint::run_event_loop_until_quit()
 }
 
 /// The system's language, or `GITENEITOR_LANGUAGE`.

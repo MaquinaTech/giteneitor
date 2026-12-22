@@ -21,6 +21,7 @@ use crate::palette::Palette;
 use crate::repo::{Item, RepoModel};
 use crate::settings::{self, CODE_FONT_SIZE, Cache, CachedRepo, Layout, Settings, Storage};
 use crate::tasks::{Signal, blocking, for_each, sleep, spawn};
+use crate::tray::TrayIcon;
 use crate::ui::{Action, Activity, BranchPurpose, FileAction, MainWindow, SidebarAction, Strings, ToastStyle};
 use crate::view::View;
 
@@ -74,6 +75,7 @@ pub struct App {
     /// The panel to choose a branch, when it is open.
     pub branches: RefCell<Option<Panel>>,
     pub palette: RefCell<Option<Palette>>,
+    pub tray: RefCell<Option<TrayIcon>>,
     pub is_scanning: Cell<bool>,
     pub editor: RefCell<Option<openers::App>>,
     pub terminal: RefCell<Option<openers::App>>,
@@ -138,6 +140,7 @@ impl App {
             question: RefCell::default(),
             branches: RefCell::default(),
             palette: RefCell::default(),
+            tray: RefCell::default(),
             is_scanning: Cell::default(),
             storage,
             writing: Arc::default(),
@@ -248,6 +251,7 @@ impl App {
             if let Some(app) = app {
                 app.render_pending.set(false);
                 app.view.render(&app);
+                app.render_tray();
             }
         });
     }
@@ -958,6 +962,10 @@ impl App {
     fn busy_repos(&self) -> Vec<String> {
         let writes = |repo: &&Rc<RepoModel>| !matches!(repo.activity.get(), Activity::None | Activity::Fetching);
         self.repos.borrow().iter().filter(writes).map(|repo| repo.name.clone()).collect()
+    }
+
+    pub fn is_busy(&self) -> bool {
+        !self.busy_repos().is_empty()
     }
 
     /// Ends the app, asking first if git is writing somewhere.

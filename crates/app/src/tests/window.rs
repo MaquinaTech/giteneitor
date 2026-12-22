@@ -278,6 +278,10 @@ fn the_window_works_on_real_repositories() {
         screen.sees(Text, "2 repos").await;
         slint::select_bundled_translation("").unwrap();
 
+        // What the icon of the menu bar would say: only what has something pending.
+        let pending: Vec<String> = app.pending().into_iter().map(|(_, text)| text).collect();
+        assert_eq!(pending, ["other (new-idea)  ±1"]);
+
         // Everything in a folder, at once.
         let (one, two) = (Repo::new(&root, "team/one"), Repo::new(&root, "team/two"));
         two.git(&["branch", "-qD", "main"]);

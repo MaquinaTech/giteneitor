@@ -25,7 +25,7 @@ pub const MAX_ROWS: usize = 2_000;
 const MAX_LINES: usize = 50_000;
 
 /// Changes only the rows that are different, so the rest is not drawn again and the list keeps its position.
-fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+pub fn sync<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
     while model.row_count() > rows.len() {
         model.remove(model.row_count() - 1);
     }
@@ -195,6 +195,8 @@ impl View {
         ui.set_protected(settings.protected_text().into());
         ui.set_merge_source(settings.merge_source_branch.as_str().into());
         ui.set_fetch_before_merge(settings.fetch_before_merge);
+        ui.set_in_tray(settings.show_menu_bar_extra);
+        ui.set_has_menu_bar(cfg!(target_os = "macos"));
         ui.set_auto_fetch(settings.auto_fetch_minutes as i32);
         let name = |app: &Option<openers::App>| app.as_ref().map_or("–", |app| &app.name).into();
         ui.set_editor(name(&app.editor.borrow()));
@@ -997,6 +999,9 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
     });
     on!(Preferences, on_set_auto_fetch, |app, minutes| {
         app.update_settings(|settings| settings.auto_fetch_minutes = minutes as u32);
+    });
+    on!(Preferences, on_set_in_tray, |app, shown| {
+        app.update_settings(|settings| settings.show_menu_bar_extra = shown);
     });
     on!(Preferences, on_choose_editor, |app| {
         let app = app.clone();

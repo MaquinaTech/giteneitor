@@ -55,6 +55,9 @@ msgstr "Todo limpio"
 msgid "All of {}"
 msgstr "Todos los repos de {}"
 
+msgid "All up to date"
+msgstr "Todos los repos al día"
+
 msgid "Already on it"
 msgstr "Ya estaba en ella"
 
@@ -394,6 +397,9 @@ msgstr "Entrante"
 msgid "It may be an empty file or a permissions change."
 msgstr "Puede ser un archivo vacío o un cambio de permisos."
 
+msgid "It shows what is pending, and closing the window keeps the app running."
+msgstr "Muestra lo que hay pendiente, y al cerrar la ventana la app sigue abierta."
+
 msgid "Its remote branch was deleted, for example after its pull request was merged. Switch to another branch to go on."
 msgstr "Su rama remota se borró, por ejemplo al fusionar su pull request. Cambia a otra rama para seguir."
 
@@ -509,6 +515,9 @@ msgstr "Solo cambiaron los permisos"
 
 msgid "Open"
 msgstr "Abrir"
+
+msgid "Open Giteneitor"
+msgstr "Abrir Giteneitor"
 
 msgid "Open in Browser"
 msgstr "Abrir en el navegador"
@@ -701,6 +710,12 @@ msgstr "Mostrar base"
 msgid "Show in Folder"
 msgstr "Mostrar en la carpeta"
 
+msgid "Show in the menu bar"
+msgstr "Mostrar en la barra de menús"
+
+msgid "Show in the system tray"
+msgstr "Mostrar en la bandeja del sistema"
+
 msgid "Show {}"
 msgstr "Mostrar {}"
 
@@ -843,6 +858,9 @@ msgstr "Visualización"
 msgid "Whole-File Conflict"
 msgstr "Conflicto de archivo completo"
 
+msgid "Window"
+msgstr "Ventana"
+
 msgid "with changes"
 msgstr "con cambios"
 
@@ -947,6 +965,11 @@ msgid "{n} repository"
 msgid_plural "{n} repositories"
 msgstr[0] "{n} repo"
 msgstr[1] "{n} repos"
+
+msgid "{n} repository with pending work"
+msgid_plural "{n} repositories with pending work"
+msgstr[0] "{n} repo con cosas pendientes"
+msgstr[1] "{n} repos con cosas pendientes"
 
 msgid "{n} skipped"
 msgid_plural "{n} skipped"
