@@ -338,6 +338,8 @@ fn a_submodule_is_reviewed_by_its_commit() {
     assert_eq!(of_sub(), Reviewed::No);
     assert!(repo.mark_reviewed(&["sub"], None).unwrap());
     assert_eq!(of_sub(), Reviewed::Yes);
+    repo.run(&["-C", "sub", "config", "user.name", "Test"]);
+    repo.run(&["-C", "sub", "config", "user.email", "test@example.com"]);
     repo.run(&["-C", "sub", "commit", "-q", "--allow-empty", "-m", "another"]);
     assert_eq!(of_sub(), Reviewed::Changed);
 }
