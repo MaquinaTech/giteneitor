@@ -1,5 +1,5 @@
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Conflict, Dialog, Diff, Group, Page, Palette, Preferences, Repo, Sidebar, Toasts } from "state.slint";
+import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Conflict, Detail, Dialog, Diff, Group, Page, Palette, Preferences, Repo, Sidebar, Toasts } from "state.slint";
 import { ClipboardState, Focus } from "state.slint";
 import { Clipboard, Splitter } from "widgets.slint";
 import { SidebarView } from "sidebar.slint";
@@ -25,6 +25,7 @@ export component MainWindow inherits Window {
     // Commands do nothing behind a dialog.
     property <bool> covered: Dialog.open || about-open || settings-open || Palette.open || Branches.purpose != BranchPurpose.none;
     property <bool> commands: Repo.selected && !covered;
+    property <bool> searchable: Repo.selected && Diff.detail == Detail.lines;
     changed covered => { if (!covered) { Focus.restored += 1; } }
 
     title: Repo.selected ? Repo.name + " — Giteneitor" : "Giteneitor";
@@ -53,6 +54,12 @@ export component MainWindow inherits Window {
                 shortcut: @keys(Control + ",");
                 enabled: !root.covered;
                 activated => { root.settings-open = true; }
+            }
+            // Other systems do it by themselves (Alt+F4…).
+            if Preferences.has-menu-bar: MenuItem {
+                title: @tr("Close Window");
+                shortcut: @keys(Control + W);
+                activated => { Actions.run(Action.close-window); }
             }
             MenuItem {
                 title: @tr("Quit Giteneitor");
@@ -160,6 +167,28 @@ export component MainWindow inherits Window {
             }
             MenuSeparator { }
             MenuItem {
+                title: @tr("Find in the Diff…");
+                shortcut: @keys(Control + F);
+                enabled: !root.covered && root.searchable;
+                activated => {
+                    Diff.finding = true;
+                    Diff.find-requests += 1;
+                }
+            }
+            MenuItem {
+                title: @tr("Find Next");
+                shortcut: @keys(Control + G);
+                enabled: !root.covered && root.searchable && Diff.finding && Diff.found-count > 0;
+                activated => { Diff.find(1); }
+            }
+            MenuItem {
+                title: @tr("Find Previous");
+                shortcut: @keys(Control + Shift + G);
+                enabled: !root.covered && root.searchable && Diff.finding && Diff.found-count > 0;
+                activated => { Diff.find(-1); }
+            }
+            MenuSeparator { }
+            MenuItem {
                 title: @tr("Bigger Text");
                 shortcut: @keys(Control + Shift? + "+");
                 activated => { Actions.run(Action.bigger-text); }
@@ -185,18 +214,24 @@ export component MainWindow inherits Window {
         }
     }
 
-    HorizontalLayout {
-        SidebarView { width: root.sidebar-width.clamp(200px, 400px); horizontal-stretch: 0; }
-        Splitter {
-            size <=> root.sidebar-width;
-            minimum: 200px;
-            maximum: 400px;
-            resized => { root.resized(); }
-        }
-        RepositoryView {
-            horizontal-stretch: 1;
-            column-width <=> root.column-width;
-            column-resized => { root.resized(); }
+    // On many keyboards "+" needs the shift key, and people press the one for "=" without it.
+    FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        KeyBinding { keys: @keys(Control + "="); activated => { Actions.run(Action.bigger-text); } }
+        HorizontalLayout {
+            SidebarView { width: root.sidebar-width.clamp(200px, 400px); horizontal-stretch: 0; }
+            Splitter {
+                size <=> root.sidebar-width;
+                minimum: 200px;
+                maximum: 400px;
+                resized => { root.resized(); }
+            }
+            RepositoryView {
+                horizontal-stretch: 1;
+                column-width <=> root.column-width;
+                column-resized => { root.resized(); }
+            }
         }
     }
     // Where there are no buttons that they could cover.

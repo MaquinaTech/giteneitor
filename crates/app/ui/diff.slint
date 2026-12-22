@@ -3,7 +3,7 @@ import { Icons, Theme } from "theme.slint";
 import { Action, Actions, Changes, Detail, Diff, DiffRow, DiffRowKind, FileAction, Repo } from "state.slint";
 import { ClipboardState, Focus, FocusArea } from "state.slint";
 import { ConflictEditor } from "conflict.slint";
-import { Hint, Icon, Label, Pill, Spinner, StatusBadge } from "widgets.slint";
+import { Hint, Icon, IconButton, Label, Pill, SearchField, Spinner, StatusBadge } from "widgets.slint";
 
 // "+12 −3" and five blocks showing the proportion, as in a pull request.
 component DiffStat inherits HorizontalLayout {
@@ -178,6 +178,17 @@ component DiffLines inherits FocusScope {
 
     ruler := CodeText { visible: false; text: "00000000000000000000000000000000000000000000000000"; }
 
+    property <int> found-changes: Diff.found-changes;
+    changed found-changes => {
+        let top = Diff.found-line * root.row-height;
+        if (top < -list.content-y || top + root.row-height > list.visible-height - list.content-y) {
+            list.scroll-by(top + list.content-y - (list.visible-height - root.row-height) / 2);
+        }
+        let left = Diff.found-column * root.character + Diff.scroll-x;
+        let visible = self.width - root.gutter - 14px;
+        if (left < 0px || left > visible - 80px) { root.scroll-sideways(visible / 2 - left); }
+    }
+
     changed scroll-range => { Diff.scroll-x = max(Diff.scroll-x, -scroll-range); }
 
     function copy() {
@@ -303,6 +314,73 @@ component DiffLines inherits FocusScope {
     }
 }
 
+component FindBar inherits Rectangle {
+    height: 42px;
+    init => { field.focus(); }
+    property <int> requests: Diff.find-requests;
+    changed requests => { field.focus(); field.select-all(); }
+
+    function close() {
+        Diff.finding = false;
+        Focus.last = FocusArea.diff;
+        Focus.restored += 1;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            field := SearchField {
+                placeholder: @tr("Find in the Diff");
+                text <=> Diff.find-text;
+                edited => { Diff.find(0); }
+                accepted => { Diff.find(1); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.close();
+                        return accept;
+                    }
+                    if (event.text == Key.Return && event.modifiers.shift) {
+                        Diff.find(-1);
+                        return accept;
+                    }
+                    reject
+                }
+            }
+        }
+        Label {
+            min-width: 74px;
+            horizontal-alignment: center;
+            color: Theme.secondary;
+            font-size: Theme.small;
+            text: Diff.find-text == "" ? "" : Diff.found-count == 0 ? @tr("Not found")
+                : Diff.found-index == 0 ? @tr("{n} result" | "{n} results" % Diff.found-count)
+                : @tr("{} of {}", Diff.found-index, Diff.found-count);
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                IconButton {
+                    icon: Icons.arrow-up;
+                    label: @tr("Find Previous");
+                    enabled: Diff.found-count > 0;
+                    clicked => { Diff.find(-1); }
+                }
+                IconButton {
+                    icon: Icons.arrow-down;
+                    label: @tr("Find Next");
+                    enabled: Diff.found-count > 0;
+                    clicked => { Diff.find(1); }
+                }
+                IconButton { icon: Icons.close; icon-size: 11px; label: @tr("Close"); clicked => { root.close(); } }
+            }
+        }
+    }
+}
+
 component OpenButton inherits Button {
     text: @tr("Open in {}", Repo.editor);
     clicked => { Changes.run(FileAction.open-editor); }
@@ -317,6 +395,8 @@ export component DetailPane inherits Rectangle {
     VerticalLayout {
         if root.has-header: DiffHeader { }
         if root.has-header: Rectangle { height: 1px; background: Theme.border; }
+        if Diff.finding && Diff.detail == Detail.lines: FindBar { }
+        if Diff.finding && Diff.detail == Detail.lines: Rectangle { height: 1px; background: Theme.border; }
         Rectangle {
             vertical-stretch: 1;
             if Diff.detail == Detail.lines: DiffLines { }

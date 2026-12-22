@@ -4,7 +4,7 @@ export enum Action {
     commit, commit-and-push, fetch, pull, push, fetch-all, refresh, stop,
     stage-all, unstage-all, abort-operation, continue-operation,
     create-pull-request, switch-branch, merge-branch, open-editor, open-terminal, show-in-files, open-web,
-    add-folder, scan, bigger-text, smaller-text, actual-size, palette, quit,
+    add-folder, scan, bigger-text, smaller-text, actual-size, palette, close-window, quit,
 }
 
 export global Actions {
@@ -295,6 +295,22 @@ export global Diff {
     // The selected text.
     callback copied-text() -> string;
     callback show-anyway();
+
+    // The search.
+    in-out property <bool> finding;
+    in-out property <string> find-text;
+    in property <int> found-count;
+    // From 1; 0 if none is selected.
+    in property <int> found-index;
+    // Where the selected one is.
+    in property <int> found-line;
+    in property <int> found-column;
+    // One more each time that there is something to show.
+    in-out property <int> found-changes;
+    // One more each time that the user wants to type.
+    in-out property <int> find-requests;
+    // The next (1), the previous (-1), or the first from the selection on (0).
+    callback find(step: int);
 }
 
 // MARK: Conflicts

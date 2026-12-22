@@ -12,7 +12,17 @@ giteneitor-core = { path = "../core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # "unstable" only means that a minor version may change it: hence the exact minor version.
-slint = { version = "~1.19", features = ["raw-window-handle-06", "unstable-winit-030"] }
+# Only one renderer, the one that draws without the graphics card: the others would double the memory.
+slint = { version = "~1.19", default-features = false, features = [
+    "accessibility",
+    "backend-winit",
+    "compat-1-2",
+    "raw-window-handle-06",
+    "renderer-software",
+    "std",
+    "system-tray",
+    "unstable-winit-030",
+] }
 sys-locale = "0.3"
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]

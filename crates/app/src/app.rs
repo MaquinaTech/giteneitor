@@ -786,6 +786,7 @@ impl App {
             Action::BiggerText => self.change_code_size(Some(1.0)),
             Action::SmallerText => self.change_code_size(Some(-1.0)),
             Action::ActualSize => self.change_code_size(None),
+            Action::CloseWindow => self.close_window(),
             Action::Quit => self.quit(),
             _ => match self.selected_repo() {
                 Some(repo) => self.run_on(repo, action),

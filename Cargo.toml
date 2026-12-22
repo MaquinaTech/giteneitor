@@ -13,3 +13,9 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# The interface that Slint generates is a lot of code that runs rarely: smaller is better. The engine and the renderer
+# stay fast.
+[profile.release.package.giteneitor]
+opt-level = "s"
+strip = true

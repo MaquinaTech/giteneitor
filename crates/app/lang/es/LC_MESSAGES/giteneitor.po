@@ -162,6 +162,9 @@ msgstr "Deshacer elecciones"
 msgid "Close"
 msgstr "Cerrar"
 
+msgid "Close Window"
+msgstr "Cerrar ventana"
+
 msgid "Comma-separated; * matches any text (release/*). They show a lock, and pushing to them asks for confirmation. The real protection is enforced by your git server."
 msgstr "Separadas por comas; * vale por cualquier texto (release/*). Se marcan con un candado y hacer push a ellas pide confirmación. El bloqueo real lo hace tu servidor de git."
 
@@ -353,6 +356,18 @@ msgstr "Archivo"
 msgid "Filter repositories or branches"
 msgstr "Filtrar repos o ramas"
 
+msgid "Find in the Diff"
+msgstr "Buscar en el diff"
+
+msgid "Find in the Diff…"
+msgstr "Buscar en el diff…"
+
+msgid "Find Next"
+msgstr "Buscar siguiente"
+
+msgid "Find Previous"
+msgstr "Buscar anterior"
+
 msgid "Finish or abort the operation in progress to commit"
 msgstr "Termina o aborta la operación en curso para hacer commit"
 
@@ -491,6 +506,9 @@ msgstr "Sin resultados"
 
 msgid "Not a valid branch name"
 msgstr "No es un nombre de rama válido"
+
+msgid "Not found"
+msgstr "No está"
 
 msgid "Nothing staged. Resolve the conflicts to continue."
 msgstr "Nada preparado. Resuelve los conflictos para continuar."
@@ -971,6 +989,11 @@ msgid_plural "{n} repositories with pending work"
 msgstr[0] "{n} repo con cosas pendientes"
 msgstr[1] "{n} repos con cosas pendientes"
 
+msgid "{n} result"
+msgid_plural "{n} results"
+msgstr[0] "{n} resultado"
+msgstr[1] "{n} resultados"
+
 msgid "{n} skipped"
 msgid_plural "{n} skipped"
 msgstr[0] "{n} omitido"
@@ -1008,6 +1031,9 @@ msgstr "{} min"
 
 msgid "{} min ago"
 msgstr "hace {} min"
+
+msgid "{} of {}"
+msgstr "{} de {}"
 
 msgid "{} with changes"
 msgstr "{} con cambios"

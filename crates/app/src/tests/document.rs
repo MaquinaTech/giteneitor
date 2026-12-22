@@ -57,6 +57,22 @@ fn does_not_highlight_lines_with_little_in_common() {
 }
 
 #[test]
+fn finds_text() {
+    let document = document(&[" let Total = total(total);", "+AÑO año", "-aaaa"]);
+    let find = |text: &str| -> Vec<(usize, String)> {
+        let found = document.find(text);
+        found.iter().map(|found| (found.anchor.line, document.selected_text(found))).collect()
+    };
+    let found = |line: usize, texts: &[&str]| -> Vec<_> { texts.iter().map(|text| (line, text.to_string())).collect() };
+    assert_eq!(find("total"), found(1, &["Total", "total", "total"]));
+    assert_eq!(find("(TOTAL)"), found(1, &["(total)"]));
+    assert_eq!(find("año"), found(2, &["AÑO", "año"]));
+    assert_eq!(find("aa"), found(3, &["aa", "aa"]), "they do not overlap");
+    assert_eq!(find("@@"), found(0, &["@@", "@@"]));
+    assert!(find("").is_empty() && find("totals").is_empty() && find("aaaaa").is_empty());
+}
+
+#[test]
 fn columns_of_tabs_and_wide_characters() {
     assert_eq!(width("a\tb"), 5);
     assert_eq!(width("日本"), 4);

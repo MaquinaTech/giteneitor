@@ -369,6 +369,7 @@ export component TextField inherits Rectangle {
     callback edited;
     callback accepted;
     callback key-pressed(event: KeyEvent) -> EventResult;
+    public function select-all() { input.select-all(); }
 
     height: 30px;
     border-radius: 8px;

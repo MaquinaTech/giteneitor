@@ -274,6 +274,41 @@ impl Document {
         Selection { anchor: at(position.byte - before), focus: at(position.byte + after) }
     }
 
+    /// Every place where `text` is, in order and whatever its case.
+    pub fn find(&self, text: &str) -> Vec<Selection> {
+        let lower = |character: char| character.to_lowercase();
+        let wanted: Vec<char> = text.chars().flat_map(lower).collect();
+        let Some(first) = wanted.first() else { return Vec::new() };
+        // Where the text ends if it is at the start of `rest`.
+        let matches = |rest: &str| {
+            let mut wanted = wanted.iter();
+            for (byte, character) in rest.char_indices() {
+                if wanted.as_slice().is_empty() {
+                    return Some(byte);
+                }
+                if !lower(character).all(|character| wanted.next() == Some(&character)) {
+                    return None;
+                }
+            }
+            wanted.as_slice().is_empty().then_some(rest.len())
+        };
+        let mut found = Vec::new();
+        for (index, line) in self.lines.iter().enumerate() {
+            let mut next = 0;
+            for (byte, character) in line.text.char_indices() {
+                if byte < next || lower(character).next().as_ref() != Some(first) {
+                    continue;
+                }
+                if let Some(length) = matches(&line.text[byte..]) {
+                    next = byte + length;
+                    let at = |byte| Position { line: index, byte };
+                    found.push(Selection { anchor: at(byte), focus: at(next) });
+                }
+            }
+        }
+        found
+    }
+
     /// The selected code, as it is in the file (without numbers or signs, and with its tabs).
     pub fn selected_text(&self, selection: &Selection) -> String {
         let (start, end) = selection.range();

@@ -11,7 +11,7 @@ use slint::{ComponentHandle, Global, Model, ModelNotify, ModelRc, ModelTracker, 
 use crate::app::App;
 use crate::branches::{Choice, age};
 use crate::conflict::Conflict as OpenConflict;
-use crate::document::{Document, Kind, Selection, displayed};
+use crate::document::{Document, Kind, Selection, displayed, width};
 use crate::group::common_branch;
 use crate::openers;
 use crate::repo::{DiffState, Item, LoadedDiff, RepoModel, folder_of};
@@ -47,7 +47,8 @@ struct DiffModel {
 }
 
 impl DiffModel {
-    fn show(&self, document: Option<Arc<Document>>, selection: Selection) {
+    /// Whether it is another document.
+    fn show(&self, document: Option<Arc<Document>>, selection: Selection) -> bool {
         let is_same = match (&*self.document.borrow(), &document) {
             (Some(old), Some(new)) => Arc::ptr_eq(old, new),
             (None, None) => true,
@@ -69,6 +70,7 @@ impl DiffModel {
                 }
             }
         }
+        !is_same
     }
 }
 
@@ -555,7 +557,36 @@ impl View {
             *self.shown.borrow_mut() = shown;
         }
         let selection = loaded.map(|loaded| loaded.selection.get()).unwrap_or_default();
-        self.diff.show(document.filter(|_| detail == Detail::Lines), selection);
+        let document = document.filter(|_| detail == Detail::Lines);
+        if self.diff.show(document.clone(), selection) && diff.get_finding() {
+            let found = document.map_or(0, |document| document.find(&diff.get_find_text()).len());
+            diff.set_found_count(found as i32);
+            diff.set_found_index(0);
+        }
+    }
+
+    /// Selects the text that is looked for: the next one (1), the previous one (-1), or, while it is typed (0), the first
+    /// one from the selection on. After the last one comes the first.
+    fn find(&self, loaded: &LoadedDiff, step: i32, diff: &Diff) {
+        let found = loaded.document.find(&diff.get_find_text());
+        diff.set_found_count(found.len() as i32);
+        let from = loaded.selection.get().range().0;
+        let index = match step {
+            0 => found.iter().position(|found| found.anchor >= from),
+            1 => found.iter().position(|found| found.anchor > from),
+            _ => found.iter().rposition(|found| found.anchor < from).or(found.len().checked_sub(1)),
+        };
+        let Some(selection) = found.get(index.unwrap_or(0)).copied() else {
+            diff.set_found_index(0);
+            return;
+        };
+        diff.set_found_index(index.unwrap_or(0) as i32 + 1);
+        loaded.selection.set(selection);
+        self.diff.show(Some(loaded.document.clone()), selection);
+        let line = &loaded.document.lines[selection.anchor.line].text;
+        diff.set_found_line(selection.anchor.line as i32);
+        diff.set_found_column(width(&line[..selection.anchor.byte]) as i32);
+        diff.set_found_changes(diff.get_found_changes() + 1);
     }
 
     // MARK: Conflicts
@@ -942,6 +973,12 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
     on!(Diff, on_copied_text, |app| {
         let loaded = app.selected_repo().and_then(|repo| repo.loaded_diff());
         loaded.map(|loaded| loaded.document.selected_text(&loaded.selection.get())).unwrap_or_default().into()
+    });
+    on!(Diff, on_find, |app, step| {
+        let loaded = app.selected_repo().and_then(|repo| repo.loaded_diff());
+        if let (Some(loaded), Some(window)) = (loaded, app.window.upgrade()) {
+            app.view.find(&loaded, step, &window.global::<Diff>());
+        }
     });
     on!(Diff, on_show_anyway, |app| {
         if let Some(loaded) = app.selected_repo().and_then(|repo| repo.loaded_diff()) {
