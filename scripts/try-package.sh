@@ -42,7 +42,7 @@ kill -0 $PID || { wait $PID && code=0 || code=$?; echo "The app ended with $code
 mkdir -p "$(dirname "$PICTURE")"
 case "$(uname -s)" in
     Darwin) screencapture -x "$PICTURE" || echo "No picture." ;;
-    Linux) import -window root "$PICTURE"; xprop -name Giteneitor WM_CLASS ;;
+    Linux) import -window root "$PICTURE"; xwininfo -root -tree | grep '"io.github.maquinatech.giteneitor"' ;;
     *) powershell -NoProfile -Command "
         Add-Type -AssemblyName System.Windows.Forms, System.Drawing
         \$area = [System.Windows.Forms.SystemInformation]::VirtualScreen

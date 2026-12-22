@@ -70,7 +70,8 @@ jobs:
         run: |
           dpkg-deb --info packages/*.deb
           sudo apt-get install -y --no-install-recommends ./packages/*.deb
-          xvfb-run -a -s "-screen 0 1280x860x24" ./scripts/try-package.sh /usr/bin/giteneitor "$PWD/pictures/deb.png"
+          # On a small screen.
+          xvfb-run -a -s "-screen 0 1280x720x24" ./scripts/try-package.sh /usr/bin/giteneitor "$PWD/pictures/deb.png"
           sudo apt-get remove -y giteneitor
           test ! -e /usr/bin/giteneitor
       - uses: actions/upload-artifact@v4

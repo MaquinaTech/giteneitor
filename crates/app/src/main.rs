@@ -11,6 +11,8 @@ mod instance;
 mod openers;
 mod palette;
 mod repo;
+#[cfg(not(target_os = "macos"))]
+mod screen;
 mod settings;
 mod tasks;
 #[cfg(test)]
@@ -83,6 +85,8 @@ fn main() -> Result<(), PlatformError> {
     });
 
     window.show()?;
+    #[cfg(not(target_os = "macos"))]
+    screen::fit_window(&window);
     slint::run_event_loop_until_quit()
 }
 
