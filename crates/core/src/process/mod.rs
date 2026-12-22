@@ -8,9 +8,11 @@
 //!   the pipes open (e.g. a hook that started a background job).
 
 use std::collections::HashMap;
-use std::io::{self, PipeReader};
+use std::io::{self, PipeReader, PipeWriter};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
+#[cfg(not(target_os = "macos"))]
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -19,6 +21,8 @@ use std::time::{Duration, Instant};
 
 use crate::Environment;
 
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(unix)]
 #[path = "unix.rs"]
 mod platform;
@@ -26,7 +30,21 @@ mod platform;
 #[path = "windows.rs"]
 mod platform;
 
-use platform::{Group, Pipes};
+use platform::{Child, Group, Pipes};
+
+/// The child's ends of its pipes. Without a `stdin` it reads nothing.
+struct Streams {
+    stdin: Option<PipeReader>,
+    stdout: PipeWriter,
+    stderr: PipeWriter,
+}
+
+#[cfg(not(target_os = "macos"))]
+impl Streams {
+    fn give_to(self, command: &mut Command) {
+        command.stdin(self.stdin.map_or_else(Stdio::null, Stdio::from)).stdout(self.stdout).stderr(self.stderr);
+    }
+}
 
 pub(crate) const KILL_GRACE: Duration = Duration::from_secs(2);
 pub(crate) const DRAIN_GRACE: Duration = Duration::from_secs(2);
@@ -150,22 +168,15 @@ impl ChildProcess<'_> {
         let (child_stdin, input) = match self.input {
             Some(data) => {
                 let (child_stdin, stdin) = io::pipe().map_err(launch)?;
-                (Stdio::from(child_stdin), Some((stdin, data)))
+                (Some(child_stdin), Some((stdin, data)))
             }
-            None => (Stdio::null(), None),
+            None => (None, None),
         };
         let mut command = Command::new(self.executable);
-        command
-            .args(self.arguments)
-            .current_dir(self.directory)
-            .env_clear()
-            .envs(self.environment.iter())
-            .stdin(child_stdin)
-            .stdout(child_stdout)
-            .stderr(child_stderr);
-        let (child, group) = Group::spawn(&mut command).map_err(launch)?;
-        // It holds the child's ends of the pipes, which would never be seen to close.
-        drop(command);
+        command.args(self.arguments).current_dir(self.directory).env_clear().envs(self.environment.iter());
+        // Its ends of the pipes are not kept here: they would never be seen to close.
+        let streams = Streams { stdin: child_stdin, stdout: child_stdout, stderr: child_stderr };
+        let (child, group) = Group::spawn(command, streams).map_err(launch)?;
 
         let (sender, events) = mpsc::channel();
         let mut threads = vec![

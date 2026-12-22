@@ -213,3 +213,35 @@ fn stopping_git_removes_its_lock_in_a_desktop_app() {
     // waited in vain for its own Ctrl+C.
     assert!(fastest < crate::process::KILL_GRACE + Duration::from_millis(500), "{fastest:?}");
 }
+
+/// What the child gets: a session of its own, without a terminal, and nothing open besides its three streams.
+#[cfg(unix)]
+#[test]
+fn the_child_is_isolated() {
+    use std::os::fd::AsRawFd;
+
+    let folder = temporary_folder();
+    let file = std::fs::File::create(folder.join("open")).unwrap();
+    // Not marked to be closed, as the descriptors of careless libraries are.
+    // SAFETY: the descriptor is open.
+    unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETFD, 0) };
+    let output = sh("ps -o pid=,pgid= -p $$; (: < /dev/tty) 2>/dev/null && echo terminal; cat; pwd");
+    let output = String::from_utf8(output.stdout).unwrap();
+    let mut lines = output.lines();
+    let ids: Vec<&str> = lines.next().unwrap().split_whitespace().collect();
+    assert_eq!(ids[0], ids[1]);
+    let folder = std::env::temp_dir().canonicalize().unwrap();
+    assert_eq!(lines.collect::<Vec<_>>(), [folder.to_str().unwrap()]);
+    if cfg!(target_os = "macos") {
+        let descriptor = file.as_raw_fd();
+        assert_ne!(sh(&format!("[ -e /dev/fd/{descriptor} ]")).exit_code, 0);
+    }
+}
+
+/// Signals that this process ignores are not ignored by the child (Rust ignores SIGPIPE).
+#[cfg(unix)]
+#[test]
+fn a_closed_pipe_ends_the_child() {
+    let output = sh("(while echo x; do :; done) | head -1; kill -PIPE $$; echo ignored");
+    assert_eq!((output.exit_code, output.stdout.as_slice()), (128 + 13, b"x\n".as_slice()));
+}

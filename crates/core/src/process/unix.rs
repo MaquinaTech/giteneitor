@@ -1,15 +1,48 @@
 use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
-use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{Child, Command, ExitStatus};
+use std::os::unix::process::ExitStatusExt;
+#[cfg(not(target_os = "macos"))]
+pub use std::process::Child;
+use std::process::{Command, ExitStatus};
 use std::sync::{Mutex, PoisonError};
 use std::thread::JoinHandle;
+
+use super::Streams;
+#[cfg(target_os = "macos")]
+pub use super::macos::Child;
 
 /// The child's session and process group, which its descendants belong to unless they detach themselves.
 pub struct Group(libc::pid_t);
 
+/// They get their default handling whatever the app inherited (`nohup`, a debugger…).
+const SIGNALS: [libc::c_int; 12] = [
+    libc::SIGINT,
+    libc::SIGQUIT,
+    libc::SIGTERM,
+    libc::SIGHUP,
+    libc::SIGPIPE,
+    libc::SIGCHLD,
+    libc::SIGALRM,
+    libc::SIGUSR1,
+    libc::SIGUSR2,
+    libc::SIGTSTP,
+    libc::SIGTTIN,
+    libc::SIGTTOU,
+];
+
 impl Group {
-    pub fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
+    #[cfg(target_os = "macos")]
+    pub fn spawn(command: Command, streams: Streams) -> io::Result<(Child, Group)> {
+        let child = super::macos::spawn(&command, &streams, &SIGNALS)?;
+        let group = Group(child.id());
+        Ok((child, group))
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    pub fn spawn(mut command: Command, streams: Streams) -> io::Result<(Child, Group)> {
+        use std::os::unix::process::CommandExt;
+
+        streams.give_to(&mut command);
         // SAFETY: the closure only calls async-signal-safe functions.
         unsafe {
             command.pre_exec(|| {
@@ -17,20 +50,7 @@ impl Group {
                 if libc::setsid() == -1 {
                     return Err(io::Error::last_os_error());
                 }
-                // Default signal handling whatever the app inherited (`nohup`, a debugger…).
-                for signal in [
-                    libc::SIGINT,
-                    libc::SIGQUIT,
-                    libc::SIGTERM,
-                    libc::SIGHUP,
-                    libc::SIGCHLD,
-                    libc::SIGALRM,
-                    libc::SIGUSR1,
-                    libc::SIGUSR2,
-                    libc::SIGTSTP,
-                    libc::SIGTTIN,
-                    libc::SIGTTOU,
-                ] {
+                for signal in SIGNALS {
                     libc::signal(signal, libc::SIG_DFL);
                 }
                 Ok(())

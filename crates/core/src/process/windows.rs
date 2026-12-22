@@ -1,7 +1,8 @@
 use std::io::{self, ErrorKind, PipeReader, PipeWriter, Read, Write};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::{ChildExt, CommandExt};
-use std::process::{Child, Command, ExitStatus};
+pub use std::process::Child;
+use std::process::{Command, ExitStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, Once, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -14,6 +15,8 @@ use windows_sys::Win32::System::IO::CancelSynchronousIo;
 use windows_sys::Win32::System::JobObjects::{AssignProcessToJobObject, CreateJobObjectW, TerminateJobObject};
 use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED, ResumeThread};
 
+use super::Streams;
+
 /// A job object with the child and everything it starts.
 pub struct Group {
     job: OwnedHandle,
@@ -21,7 +24,8 @@ pub struct Group {
 }
 
 impl Group {
-    pub fn spawn(command: &mut Command) -> io::Result<(Child, Group)> {
+    pub fn spawn(mut command: Command, streams: Streams) -> io::Result<(Child, Group)> {
+        streams.give_to(&mut command);
         // SAFETY: no attributes and no name; the returned handle is checked and owned.
         let job = unsafe {
             let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
