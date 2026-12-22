@@ -4,6 +4,7 @@ use slint::ComponentHandle;
 use slint::winit_030::WinitWindowAccessor;
 use slint::winit_030::winit::dpi::{PhysicalPosition, PhysicalSize};
 
+use crate::tasks::spawn;
 use crate::ui::MainWindow;
 
 /// The taskbar is over the screen, usually at the bottom.
@@ -22,7 +23,10 @@ fn fit(position: i32, length: u32, start: i32, available: u32) -> (i32, u32) {
 /// Moves the window, and makes it smaller if it has to, so that all of it is seen. Where the system decides the place of
 /// the windows (Wayland) it is left as it is.
 pub fn fit_window(window: &MainWindow) {
-    window.window().with_winit_window(|window| {
+    let window = window.clone_strong();
+    // It does not exist until the events run.
+    spawn(async move {
+        let Ok(window) = window.window().winit_window().await else { return };
         let (Some(monitor), Ok(position)) = (window.current_monitor(), window.outer_position()) else { return };
         let (start, screen) = (monitor.position(), monitor.size());
         let (outer, inner) = (window.outer_size(), window.inner_size());
