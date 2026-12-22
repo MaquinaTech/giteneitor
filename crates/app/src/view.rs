@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::branches::{Choice, age};
 use crate::conflict::Conflict as OpenConflict;
 use crate::document::{Document, Kind, Selection, displayed};
+use crate::group::common_branch;
 use crate::openers;
 use crate::repo::{DiffState, Item, LoadedDiff, RepoModel, folder_of};
 use crate::settings::shown_path;
@@ -118,6 +119,9 @@ pub struct View {
     toasts: Rc<VecModel<ToastRow>>,
     folders: Rc<VecModel<SharedString>>,
     hidden: Rc<VecModel<SharedString>>,
+    group: Rc<VecModel<GroupRow>>,
+    palette: Rc<VecModel<PaletteRow>>,
+    suggestions: Rc<VecModel<SharedString>>,
     diff: Rc<DiffModel>,
     conflict: Rc<VecModel<ConflictRow>>,
     /// The conflict that `conflict` has the rows of, and its version.
@@ -136,6 +140,9 @@ impl View {
             toasts: Rc::default(),
             folders: Rc::default(),
             hidden: Rc::default(),
+            group: Rc::default(),
+            palette: Rc::default(),
+            suggestions: Rc::default(),
             diff: Rc::default(),
             conflict: Rc::default(),
             drawn: RefCell::default(),
@@ -148,6 +155,9 @@ impl View {
         window.global::<Toasts>().set_rows(ModelRc::from(view.toasts.clone()));
         window.global::<Preferences>().set_folders(ModelRc::from(view.folders.clone()));
         window.global::<Preferences>().set_hidden(ModelRc::from(view.hidden.clone()));
+        window.global::<Group>().set_rows(ModelRc::from(view.group.clone()));
+        window.global::<Group>().set_suggestions(ModelRc::from(view.suggestions.clone()));
+        window.global::<Palette>().set_rows(ModelRc::from(view.palette.clone()));
         window.global::<Conflict>().set_rows(ModelRc::from(view.conflict.clone()));
         window.global::<Diff>().set_rows(ModelRc::from(view.diff.clone()));
         view
@@ -158,6 +168,8 @@ impl View {
         window.global::<Theme>().set_code_size(app.settings.borrow().code_font_size);
         self.render_settings(app, &window);
         self.render_sidebar(app, &window);
+        self.render_group(app, &window);
+        self.render_palette(app, &window);
         self.render_messages(app, &window);
         let repo = app.selected_repo();
         render_repo(app, repo.as_deref(), &window);
@@ -213,7 +225,11 @@ impl View {
             for repo in sorted {
                 if last != Some(&repo.group) {
                     rows.push(match &repo.group {
-                        Some(group) => header(SidebarRowKind::Group, group),
+                        Some(group) => {
+                            let open = app.group.borrow();
+                            let selected = open.as_ref().is_some_and(|open| open.name == *group);
+                            SidebarRow { selected, ..header(SidebarRowKind::Group, group) }
+                        }
                         None => header(SidebarRowKind::Other, ""),
                     });
                     last = Some(&repo.group);
@@ -247,6 +263,57 @@ impl View {
         let Some((index, row)) = rows.get(next) else { return 0 };
         app.select(Some(PathBuf::from(row.id.as_str())));
         *index as i32
+    }
+
+    // MARK: Group
+
+    fn render_group(&self, app: &App, window: &MainWindow) {
+        let ui = window.global::<Group>();
+        let Some(group) = app.group.borrow().clone() else {
+            sync(&self.group, Vec::new());
+            sync(&self.suggestions, Vec::new());
+            return;
+        };
+        let repos = app.repos_in(&group.name);
+        let common = common_branch(&repos);
+        let (picked, results) = (group.picked.borrow(), group.results.borrow());
+        let row = |repo: &Rc<RepoModel>| {
+            let (state, result) = results.get(&repo.path).cloned().unwrap_or_default();
+            GroupRow {
+                repo: sidebar_row(app, repo, false),
+                common: common.is_some() && repo.head().branch == common,
+                picked: picked.contains(&repo.path),
+                state,
+                result,
+            }
+        };
+        sync(&self.group, repos.iter().map(row).collect());
+        sync(&self.suggestions, group.suggestions(&repos).into_iter().map(SharedString::from).collect());
+        let count = |test: &dyn Fn(&RepoModel) -> bool| repos.iter().filter(|repo| test(repo)).count() as i32;
+        ui.set_name(group.name.as_str().into());
+        ui.set_with_changes(count(&|repo| repo.change_count() > 0));
+        ui.set_to_push(count(&|repo| repo.head().ahead > 0));
+        ui.set_to_pull(count(&|repo| repo.head().behind > 0));
+        ui.set_on_common(count(&|repo| common.is_some() && repo.head().branch == common));
+        ui.set_common_branch(common.as_deref().unwrap_or_default().into());
+        ui.set_target(group.target.borrow().as_str().into());
+        ui.set_picked(picked.len() as i32);
+        ui.set_running(group.running.get());
+        ui.set_has_results(!results.is_empty());
+    }
+
+    fn render_palette(&self, app: &App, window: &MainWindow) {
+        let palette = app.palette.borrow();
+        let rows = palette.iter().flat_map(|palette| {
+            palette.items.iter().enumerate().map(|(index, item)| PaletteRow {
+                icon: item.icon,
+                title: item.title.clone(),
+                subtitle: item.subtitle.clone(),
+                highlighted: index == palette.highlighted,
+            })
+        });
+        sync(&self.palette, rows.collect());
+        window.global::<Palette>().set_open(palette.is_some());
     }
 
     // MARK: Branches
@@ -577,7 +644,13 @@ fn render_repo(app: &App, repo: Option<&RepoModel>, window: &MainWindow) {
     ui.set_terminal(name(&app.terminal, "Terminal"));
     let Some(repo) = repo else {
         let is_empty = app.repos.borrow().is_empty() && !app.is_scanning.get();
-        ui.set_page(if is_empty { Page::NoRepositories } else { Page::Empty });
+        ui.set_page(if app.group.borrow().is_some() {
+            Page::Group
+        } else if is_empty {
+            Page::NoRepositories
+        } else {
+            Page::Empty
+        });
         return;
     };
     let head = repo.head();
@@ -740,8 +813,33 @@ pub fn connect(window: &MainWindow, app: &Rc<App>) {
         }
     });
     on!(Sidebar, on_select, |app, id| app.select(Some(PathBuf::from(id.as_str()))));
+    on!(Sidebar, on_select_group, |app, name| app.select_group(&name));
     on!(Sidebar, on_move, |app, step| app.view.move_in_sidebar(app, step));
     on!(Sidebar, on_run, |app, id, action| app.run_in_sidebar(&PathBuf::from(id.as_str()), action));
+
+    on!(Group, on_target_edited, |app| {
+        if let (Some(window), Some(group)) = (app.window.upgrade(), &*app.group.borrow()) {
+            *group.target.borrow_mut() = window.global::<Group>().get_target().into();
+            app.changed();
+        }
+    });
+    on!(Group, on_toggle, |app, id| {
+        if let Some(group) = &*app.group.borrow() {
+            group.toggle(&PathBuf::from(id.as_str()));
+            app.changed();
+        }
+    });
+    on!(Group, on_run, |app, action| app.run_in_group(action));
+
+    on!(Palette, on_edited, |app| {
+        if let Some(window) = app.window.upgrade() {
+            app.search_palette(&window.global::<Palette>().get_query());
+        }
+    });
+    on!(Palette, on_move, |app, step| app.move_in_palette(step));
+    on!(Palette, on_accept, |app| app.accept_in_palette(None));
+    on!(Palette, on_choose, |app, row| app.accept_in_palette(Some(row as usize)));
+    on!(Palette, on_close, |app| app.close_palette());
 
     on!(Branches, on_edited, |app| {
         if let Some(window) = app.window.upgrade() {

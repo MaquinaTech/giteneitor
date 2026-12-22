@@ -52,6 +52,12 @@ msgstr "Añadida:"
 msgid "All Clean"
 msgstr "Todo limpio"
 
+msgid "All of {}"
+msgstr "Todos los repos de {}"
+
+msgid "Already on it"
+msgstr "Ya estaba en ella"
+
 msgid "Already up to date with {}"
 msgstr "Ya estabas al día con {}"
 
@@ -87,11 +93,23 @@ msgstr "Ambas"
 msgid "Both branches deleted this file."
 msgstr "Las dos ramas borraron este archivo."
 
+msgid "Branch"
+msgstr "Rama"
+
+msgid "Branch doesn't exist"
+msgstr "La rama no existe"
+
+msgid "Branch for all (e.g. feature/login)"
+msgstr "Rama para todos (p. ej. feature/login)"
+
 msgid "Branch names can't contain spaces or ~ ^ : ? * [ \\"
 msgstr "Los nombres de rama no pueden tener espacios ni ~ ^ : ? * [ \\"
 
 msgid "Branch preselected in “Merge Branch…” and offered as the base for new branches. Leave it empty to use the remote's default branch (origin/HEAD)."
 msgstr "Rama preseleccionada en «Traer cambios de otra rama…» y base para crear ramas nuevas. Déjala vacía para usar la rama por defecto del remoto (origin/HEAD)."
+
+msgid "Branch switch"
+msgstr "Cambio de rama"
 
 msgid "Branch {} created"
 msgstr "Rama {} creada"
@@ -143,6 +161,9 @@ msgstr "Cerrar"
 
 msgid "Comma-separated; * matches any text (release/*). They show a lock, and pushing to them asks for confirmation. The real protection is enforced by your git server."
 msgstr "Separadas por comas; * vale por cualquier texto (release/*). Se marcan con un candado y hacer push a ellas pide confirmación. El bloqueo real lo hace tu servidor de git."
+
+msgid "Command Palette"
+msgstr "Paleta de comandos"
 
 msgid "Commit"
 msgstr "Commit"
@@ -295,6 +316,9 @@ msgstr "Fetch"
 msgid "Fetch All"
 msgstr "Fetch en todos"
 
+msgid "Fetch All Repositories"
+msgstr "Fetch en todos los repos"
+
 msgid "Fetch before merging"
 msgstr "Hacer fetch antes de un merge"
 
@@ -308,6 +332,9 @@ msgstr[1] "El fetch falló en {n} repos"
 
 msgid "Fetch first"
 msgstr "Hacer fetch antes"
+
+msgid "Fetched"
+msgstr "Fetch hecho"
 
 msgid "Fetched {n} repository"
 msgid_plural "Fetched {n} repositories"
@@ -340,6 +367,14 @@ msgstr "Git no sigue los archivos de otro repositorio dentro de este. Añade la 
 
 msgid "Git is still working"
 msgstr "Git sigue trabajando"
+
+msgid "group"
+msgstr "grupo"
+
+msgid "Group · {n} repository"
+msgid_plural "Group · {n} repositories"
+msgstr[0] "Grupo · {n} repo"
+msgstr[1] "Grupo · {n} repos"
 
 msgid "Help"
 msgstr "Ayuda"
@@ -436,11 +471,17 @@ msgstr "Sin diferencias de contenido"
 msgid "No local changes and up to date with the remote."
 msgstr "Sin cambios locales y al día con el remoto."
 
+msgid "No remote branch"
+msgstr "Sin rama remota"
+
 msgid "No Repositories"
 msgstr "No hay repositorios"
 
 msgid "No repository or branch matches “{}”"
 msgstr "Ningún repo ni rama coincide con «{}»"
+
+msgid "No results"
+msgstr "Sin resultados"
 
 msgid "Not a valid branch name"
 msgstr "No es un nombre de rama válido"
@@ -460,8 +501,14 @@ msgstr "Ahora en {}"
 msgid "Off"
 msgstr "Desactivado"
 
+msgid "on {}"
+msgstr "en {}"
+
 msgid "Only the File Mode Changed"
 msgstr "Solo cambiaron los permisos"
+
+msgid "Open"
+msgstr "Abrir"
 
 msgid "Open in Browser"
 msgstr "Abrir en el navegador"
@@ -471,6 +518,12 @@ msgstr "Abrir en {}"
 
 msgid "Open on {}"
 msgstr "Abrir en {}"
+
+msgid "Open {}"
+msgstr "Abrir {}"
+
+msgid "Operation in progress"
+msgstr "Operación en curso"
 
 msgid "Other"
 msgstr "Otros"
@@ -505,11 +558,17 @@ msgstr "Publicando rama…"
 msgid "Pull"
 msgstr "Pull"
 
+msgid "Pull All"
+msgstr "Pull en todos"
+
 msgid "Pull complete"
 msgstr "Pull completado"
 
 msgid "Pull {}"
 msgstr "Pull {}"
+
+msgid "Pulled"
+msgstr "Pull hecho"
 
 msgid "Pulling…"
 msgstr "Haciendo pull…"
@@ -580,8 +639,14 @@ msgstr "Renombrado sin cambios"
 msgid "Repositories are found up to 3 levels deep. Each subfolder is shown as a group."
 msgstr "Se buscan repos hasta 3 niveles de profundidad. Cada subcarpeta se muestra como grupo."
 
+msgid "Repositories without that branch are skipped. Uncommitted changes go along to the new branch, or the switch fails if they would be overwritten."
+msgstr "Los repos sin esa rama se saltan. Los cambios sin commit se llevan a la rama nueva, o el cambio falla si se fueran a sobrescribir."
+
 msgid "Repository"
 msgstr "Repositorio"
+
+msgid "Repository, branch or action…"
+msgstr "Repo, rama o acción…"
 
 msgid "Resolve {n} conflicted file before committing"
 msgid_plural "Resolve {n} conflicted files before committing"
@@ -669,11 +734,28 @@ msgstr "Aún en marcha en {}. Si sales ahora, la operación puede quedar a media
 msgid "Stop git and everything it started"
 msgstr "Detener git y todo lo que haya iniciado"
 
+msgid "Stopped"
+msgstr "Detenido"
+
+msgid "Switch All"
+msgstr "Cambiar todos"
+
 msgid "Switch Branch"
 msgstr "Cambiar de rama"
 
 msgid "Switch Branch…"
 msgstr "Cambiar de rama…"
+
+msgid "Switch Selected ({})"
+msgstr "Cambiar seleccionados ({})"
+
+msgid "Switch to {}"
+msgstr "Cambiar a {}"
+
+msgid "Switch {n} repository to {}?"
+msgid_plural "Switch {n} repositories to {}?"
+msgstr[0] "¿Cambiar {n} repo a {}?"
+msgstr[1] "¿Cambiar {n} repos a {}?"
 
 msgid "Switching branch…"
 msgstr "Cambiando de rama…"
@@ -709,6 +791,12 @@ msgstr "Este cambio es demasiado grande para mostrarlo aquí."
 
 msgid "This conflict has no text blocks (a binary file, or one deleted on one side). Choose which version to keep."
 msgstr "Este conflicto no tiene bloques de texto (archivo binario o borrado en una rama). Elige qué versión conservar."
+
+msgid "to pull"
+msgstr "por bajar"
+
+msgid "to push"
+msgstr "por subir"
 
 msgid "Try Again"
 msgstr "Reintentar"
@@ -755,6 +843,9 @@ msgstr "Visualización"
 msgid "Whole-File Conflict"
 msgstr "Conflicto de archivo completo"
 
+msgid "with changes"
+msgstr "con cambios"
+
 msgid "You have commits to push and the remote has others you don't have. Pull first."
 msgstr "Tienes commits sin subir y el remoto tiene otros que no tienes. Haz pull primero."
 
@@ -796,6 +887,16 @@ msgid "{n} conflict to resolve"
 msgid_plural "{n} conflicts to resolve"
 msgstr[0] "{n} conflicto por resolver"
 msgstr[1] "{n} conflictos por resolver"
+
+msgid "{n} done"
+msgid_plural "{n} done"
+msgstr[0] "{n} hecho"
+msgstr[1] "{n} hechos"
+
+msgid "{n} failed"
+msgid_plural "{n} failed"
+msgstr[0] "{n} con error"
+msgstr[1] "{n} con error"
 
 msgid "{n} file"
 msgid_plural "{n} files"
@@ -846,6 +947,11 @@ msgid "{n} repository"
 msgid_plural "{n} repositories"
 msgstr[0] "{n} repo"
 msgstr[1] "{n} repos"
+
+msgid "{n} skipped"
+msgid_plural "{n} skipped"
+msgstr[0] "{n} omitido"
+msgstr[1] "{n} omitidos"
 
 msgid "{n} staged file goes in"
 msgid_plural "{n} staged files go in"

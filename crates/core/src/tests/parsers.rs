@@ -570,6 +570,10 @@ fn fuzzy_subsequences_ignoring_case_and_accents() {
     assert!(fuzzy_score("indice", "PROJ-1048-índice-implement").is_some());
     assert!(fuzzy_score("ÍNDICE", "indice").is_some());
     assert!(fuzzy_score("xyz", "PROJ-898").is_none());
+    // Words in another order are found, after those in order.
+    assert!(fuzzy_score("api work", "work api").is_some());
+    assert!(fuzzy_score("work api", "work api") > fuzzy_score("api work", "work api"));
+    assert!(fuzzy_score("api xyz", "work api").is_none());
     assert_eq!(fuzzy_score("", "anything"), Some(0));
 }
 

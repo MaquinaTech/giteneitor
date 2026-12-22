@@ -1,4 +1,6 @@
 // Texts that the app's code shows: they are translated here, with everything else.
+import { Action, GroupAction } from "state.slint";
+
 export global Strings {
     pure public function committed() -> string { @tr("Committed") }
     pure public function push-complete() -> string { @tr("Push complete") }
@@ -26,6 +28,43 @@ export global Strings {
     }
     pure public function no-web-page(name: string) -> string { @tr("{} has no remote with a web page.", name) }
     pure public function could-not-open(name: string) -> string { @tr("Could not open {}.", name) }
+    pure public function group-fetched() -> string { @tr("Fetched") }
+    pure public function group-pulled() -> string { @tr("Pulled") }
+    pure public function operation-in-progress() -> string { @tr("Operation in progress") }
+    pure public function no-remote-branch() -> string { @tr("No remote branch") }
+    pure public function already-on-branch() -> string { @tr("Already on it") }
+    pure public function no-such-branch() -> string { @tr("Branch doesn't exist") }
+    pure public function stopped() -> string { @tr("Stopped") }
+    pure public function switch-branch() -> string { @tr("Switch Branch") }
+    pure public function switch-group(count: int, branch: string) -> string {
+        @tr("Switch {n} repository to {}?" | "Switch {n} repositories to {}?" % count, branch)
+    }
+    pure public function switch-group-message() -> string {
+        @tr("Repositories without that branch are skipped. Uncommitted changes go along to the new branch, or the switch fails if they would be overwritten.")
+    }
+    pure public function group-result(action: GroupAction, done: int, skipped: int, failed: int) -> string {
+        (action == GroupAction.fetch ? @tr("Fetch") : action == GroupAction.pull ? @tr("Pull") : @tr("Branch switch"))
+            + ": " + @tr("{n} done" | "{n} done" % done)
+            + (skipped > 0 ? " · " + @tr("{n} skipped" | "{n} skipped" % skipped) : "")
+            + (failed > 0 ? " · " + @tr("{n} failed" | "{n} failed" % failed) : "")
+    }
+    pure public function settings() -> string { @tr("Settings…") }
+    pure public function whole-group(name: string) -> string { @tr("All of {}", name) }
+    pure public function group-size(count: int) -> string {
+        @tr("Group · {n} repository" | "Group · {n} repositories" % count)
+    }
+    pure public function switch-to(branch: string) -> string { @tr("Switch to {}", branch) }
+    pure public function branch-of(repository: string) -> string { @tr("Branch") + " · " + repository }
+    pure public function palette-action(action: Action, editor: string, terminal: string) -> string {
+        action == Action.pull ? @tr("Pull") : action == Action.push ? @tr("Push") : action == Action.fetch ? @tr("Fetch")
+            : action == Action.switch-branch ? @tr("Switch Branch…")
+            : action == Action.merge-branch ? @tr("Merge Branch…") : action == Action.stage-all ? @tr("Stage All")
+            : action == Action.open-editor ? @tr("Open in {}", editor)
+            : action == Action.open-terminal ? @tr("Open in {}", terminal)
+            : action == Action.show-in-files ? @tr("Show in Folder") : action == Action.open-web ? @tr("Open in Browser")
+            : action == Action.create-pull-request ? @tr("Create Pull Request")
+            : action == Action.fetch-all ? @tr("Fetch All Repositories") : @tr("Look for Repositories Again")
+    }
     pure public function app-prompt() -> string { @tr("Choose an app.") }
     pure public function folder-prompt() -> string { @tr("Choose a folder that contains your repositories.") }
 

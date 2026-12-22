@@ -1,0 +1,324 @@
+import { Button, ListView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { BranchIcon, Group, GroupAction, GroupRow, Repo, ResultState, Sidebar, SidebarAction } from "state.slint";
+import { CountBadge, Icon, IconButton, Label, Spinner, Styles, SyncBadge, TextField } from "widgets.slint";
+
+// One number of the group's summary.
+component Summary inherits Rectangle {
+    in property <int> value;
+    in property <string> label;
+    in property <image> icon;
+    in property <color> tint;
+    border-radius: 10px;
+    background: Theme.hover;
+    horizontal-stretch: 0;
+    accessible-role: text;
+    accessible-label: value + " " + label;
+    VerticalLayout {
+        padding: 8px;
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 2px;
+        HorizontalLayout {
+            spacing: 5px;
+            VerticalLayout {
+                alignment: center;
+                Icon { source: root.icon; size: 12px; tint: root.value > 0 ? root.tint : Theme.tertiary; }
+            }
+            Text {
+                text: root.value;
+                color: root.value > 0 ? Theme.text : Theme.secondary;
+                font-size: 17px;
+                font-weight: 600;
+                horizontal-stretch: 1;
+            }
+        }
+        Label { text: root.label; color: Theme.secondary; font-size: Theme.small; max-width: 180px; }
+    }
+}
+
+component RepositoryRow inherits Rectangle {
+    in property <GroupRow> entry;
+    in property <length> branch-width;
+    in property <length> result-width;
+    property <string> branch: entry.repo.icon == BranchIcon.detached ? @tr("Detached HEAD") : entry.repo.detail;
+    height: 34px;
+    function pick() { Group.toggle(root.entry.repo.id); }
+    function open() { Sidebar.select(root.entry.repo.id); }
+
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: entry.picked;
+    accessible-label: entry.repo.name + ", " + branch
+        + (entry.repo.changes > 0 ? ", " + @tr("{n} changed file" | "{n} changed files" % entry.repo.changes) : "")
+        + (entry.repo.behind > 0 ? ", " + @tr("{n} commit to pull" | "{n} commits to pull" % entry.repo.behind) : "")
+        + (entry.repo.ahead > 0 ? ", " + @tr("{n} commit to push" | "{n} commits to push" % entry.repo.ahead) : "")
+        + (entry.result != "" ? ", " + entry.result : "");
+    accessible-action-default => { root.pick(); }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: @tr("Open"); activated => { root.open(); } }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Open in {}", Repo.editor);
+                activated => { Sidebar.run(root.entry.repo.id, SidebarAction.open-editor); }
+            }
+            MenuItem {
+                title: @tr("Open in {}", Repo.terminal);
+                activated => { Sidebar.run(root.entry.repo.id, SidebarAction.open-terminal); }
+            }
+            MenuItem {
+                title: @tr("Show in Folder");
+                activated => { Sidebar.run(root.entry.repo.id, SidebarAction.show-in-files); }
+            }
+            MenuItem {
+                title: @tr("Open in Browser");
+                activated => { Sidebar.run(root.entry.repo.id, SidebarAction.open-web); }
+            }
+        }
+        focus := FocusScope {
+            focus-on-click: false;
+            key-pressed(event) => {
+                if (event.text == " ") {
+                    root.pick();
+                    return accept;
+                }
+                if (event.text == Key.Return) {
+                    root.open();
+                    return accept;
+                }
+                reject
+            }
+        }
+        area := TouchArea {
+            clicked => { root.pick(); }
+            double-clicked => { root.open(); }
+        }
+        Rectangle {
+            x: 8px;
+            width: parent.width - 16px;
+            y: 1px;
+            height: parent.height - 2px;
+            border-radius: 7px;
+            background: root.entry.picked ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+            border-width: focus.has-focus ? 2px : 0px;
+            border-color: Theme.accent;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 4px;
+                spacing: 10px;
+                VerticalLayout {
+                    alignment: center;
+                    Icon {
+                        source: root.entry.picked ? Icons.check-circle : Icons.circle;
+                        tint: root.entry.picked ? Theme.accent : Theme.tertiary;
+                    }
+                }
+                Label { text: root.entry.repo.name; font-weight: 500; horizontal-stretch: 1; min-width: 90px; }
+                HorizontalLayout {
+                    width: root.branch-width;
+                    spacing: 5px;
+                    if root.entry.repo.icon != BranchIcon.none: VerticalLayout {
+                        alignment: center;
+                        Icon {
+                            source: Styles.branch-icon(root.entry.repo.icon);
+                            size: 11px;
+                            tint: root.entry.repo.icon == BranchIcon.error ? Theme.removed
+                                : root.entry.repo.icon == BranchIcon.operation ? Theme.conflict : Theme.tertiary;
+                        }
+                    }
+                    Label {
+                        text: root.branch;
+                        horizontal-stretch: 1;
+                        // Those that are not where most are stand out.
+                        color: root.entry.common ? Theme.secondary : Theme.text;
+                    }
+                }
+                HorizontalLayout {
+                    width: 96px;
+                    alignment: end;
+                    spacing: 6px;
+                    if root.entry.repo.busy: VerticalLayout { alignment: center; Spinner { size: 12px; } }
+                    SyncBadge {
+                        ahead: root.entry.repo.ahead;
+                        behind: root.entry.repo.behind;
+                        upstream-gone: root.entry.repo.upstream-gone;
+                    }
+                    if root.entry.repo.changes > 0: VerticalLayout {
+                        alignment: center;
+                        CountBadge {
+                            count: root.entry.repo.changes;
+                            tint: root.entry.repo.icon == BranchIcon.operation ? Theme.conflict : Theme.accent;
+                        }
+                    }
+                }
+                if root.result-width > 0px: result := Rectangle {
+                    width: root.result-width;
+                    if root.entry.state != ResultState.none && root.entry.state != ResultState.running: HorizontalLayout {
+                        x: 0px;
+                        width: parent.width;
+                        spacing: 5px;
+                        VerticalLayout {
+                            alignment: center;
+                            Icon {
+                                size: 12px;
+                                source: root.entry.state == ResultState.done ? Icons.check-circle
+                                    : root.entry.state == ResultState.failed ? Icons.error : Icons.minus-circle;
+                                tint: root.entry.state == ResultState.done ? Theme.added
+                                    : root.entry.state == ResultState.failed ? Theme.removed : Theme.secondary;
+                            }
+                        }
+                        Label {
+                            horizontal-stretch: 1;
+                            text: root.entry.result;
+                            font-size: Theme.small;
+                            color: root.entry.state == ResultState.failed ? Theme.removed : Theme.secondary;
+                        }
+                    }
+                    // What went wrong rarely fits.
+                    if root.entry.state == ResultState.failed: Tooltip { text: @markdown("\{root.entry.result}"); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        icon: Icons.chevron;
+                        icon-size: 12px;
+                        tint: Theme.secondary;
+                        label: @tr("Open {}", root.entry.repo.name);
+                        clicked => { root.open(); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The name of a branch that some of the repositories have.
+component Suggestion inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 22px;
+    border-radius: 11px;
+    horizontal-stretch: 0;
+    background: area.has-hover ? Theme.selection : Theme.hover;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.accent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { root.clicked(); }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        Label { text: root.text; color: Theme.secondary; font-size: Theme.small; max-width: 180px; }
+    }
+}
+
+export component GroupView inherits VerticalLayout {
+    HorizontalLayout {
+        height: 52px;
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+            Label { text: Group.name; font-size: 14px; font-weight: 700; }
+            Label {
+                text: @tr("{n} repository" | "{n} repositories" % Group.rows.length);
+                color: Theme.secondary;
+                font-size: Theme.small;
+            }
+        }
+        if Group.running: VerticalLayout { alignment: center; Spinner { } }
+        if Group.running: VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: Icons.stop;
+                label: @tr("Stop git and everything it started");
+                tint: Theme.secondary;
+                clicked => { Group.run(GroupAction.stop); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button { text: @tr("Fetch All"); enabled: !Group.running; clicked => { Group.run(GroupAction.fetch); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            Button { text: @tr("Pull All"); enabled: !Group.running; clicked => { Group.run(GroupAction.pull); } }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.border; }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 14px;
+        HorizontalLayout {
+            alignment: start;
+            spacing: 10px;
+            Summary { value: Group.with-changes; label: @tr("with changes"); icon: Icons.edit; tint: Theme.accent; }
+            Summary { value: Group.to-push; label: @tr("to push"); icon: Icons.arrow-up; tint: Theme.ahead; }
+            Summary { value: Group.to-pull; label: @tr("to pull"); icon: Icons.arrow-down; tint: Theme.behind; }
+            if Group.common-branch != "": Summary {
+                value: Group.on-common;
+                label: @tr("on {}", Group.common-branch);
+                icon: Icons.branch;
+                tint: Theme.secondary;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            TextField {
+                min-width: 160px;
+                preferred-width: 320px;
+                horizontal-stretch: 0;
+                placeholder: @tr("Branch for all (e.g. feature/login)");
+                text <=> Group.target;
+                edited => { Group.target-edited(); }
+                accepted => { if (switch.enabled) { switch.clicked(); } }
+            }
+            switch := Button {
+                text: Group.picked == 0 ? @tr("Switch All") : @tr("Switch Selected ({})", Group.picked);
+                enabled: Group.target != "" && !Group.running;
+                clicked => { Group.run(GroupAction.switch); }
+            }
+            Rectangle { horizontal-stretch: 100; }
+        }
+        // Always there, so that the list does not move while something is typed.
+        HorizontalLayout {
+            height: 22px;
+            alignment: start;
+            spacing: 5px;
+            for name in Group.suggestions: Suggestion {
+                text: name;
+                clicked => {
+                    Group.target = name;
+                    Group.target-edited();
+                }
+            }
+        }
+    }
+    Rectangle { height: 1px; background: Theme.border; }
+    list := ListView {
+        vertical-stretch: 1;
+        for row in Group.rows: RepositoryRow {
+            entry: row;
+            width: list.visible-width;
+            branch-width: (list.visible-width * 0.3).clamp(120px, 320px);
+            // Only when there is something to say: until then it would take the room that the branches need.
+            result-width: Group.has-results ? (list.visible-width * 0.22).clamp(90px, 260px) : 0px;
+        }
+    }
+}

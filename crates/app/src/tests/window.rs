@@ -278,6 +278,35 @@ fn the_window_works_on_real_repositories() {
         screen.sees(Text, "2 repos").await;
         slint::select_bundled_translation("").unwrap();
 
+        // Everything in a folder, at once.
+        let (one, two) = (Repo::new(&root, "team/one"), Repo::new(&root, "team/two"));
+        two.git(&["branch", "-qD", "main"]);
+        two.git(&["remote", "remove", "origin"]);
+        app.scan().await;
+        screen.button("team, group").await;
+        screen.search("Branch for all", "main").await;
+        screen.button("Switch All").await;
+        screen.button("Switch Branch").await;
+        screen.sees(Text, "Branch switch: 1 done · 1 skipped").await;
+        screen.sees(ListItem, "two, feature, Branch doesn't exist").await;
+        assert_eq!(one.git(&["branch", "--show-current"]), "main");
+        assert_eq!(two.git(&["branch", "--show-current"]), "feature");
+
+        // The command palette finds repositories and branches.
+        app.run(Action::Palette);
+        screen.search("Repository, branch or action", "team one").await;
+        window.global::<Palette>().invoke_accept();
+        screen.until("the repository opened", || app.is_selected(&one.0)).await;
+        app.run(Action::Palette);
+        // Its branches are read when it opens, and may be too far down the list to be drawn.
+        let has_branches =
+            || app.palette.borrow().iter().any(|open| open.items.iter().any(|item| item.title == "Switch to feature"));
+        screen.until("the branches", has_branches).await;
+        screen.search("Repository, branch or action", "switch feature").await;
+        window.global::<Palette>().invoke_accept();
+        screen.until("the branch changed", || one.git(&["branch", "--show-current"]) == "feature").await;
+        assert!(app.palette.borrow().is_none());
+
         tasks_wait_for_each_other().await;
         slint::quit_event_loop().unwrap();
     };

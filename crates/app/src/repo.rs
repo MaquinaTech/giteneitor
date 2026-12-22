@@ -646,7 +646,7 @@ impl RepoModel {
     // MARK: Operations
 
     /// Runs an operation that writes after the previous ones, and refreshes when it ends.
-    async fn serialized<T: Send + 'static>(
+    pub async fn serialized<T: Send + 'static>(
         self: &Rc<Self>, activity: Activity, work: impl FnOnce(&Repository) -> Result<T, GitError> + Send + 'static,
     ) -> Result<T, GitError> {
         let turn = self.operations.enter().await;

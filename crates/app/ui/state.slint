@@ -4,7 +4,7 @@ export enum Action {
     commit, commit-and-push, fetch, pull, push, fetch-all, refresh, stop,
     stage-all, unstage-all, abort-operation, continue-operation,
     create-pull-request, switch-branch, merge-branch, open-editor, open-terminal, show-in-files, open-web,
-    add-folder, scan, bigger-text, smaller-text, actual-size, quit,
+    add-folder, scan, bigger-text, smaller-text, actual-size, palette, quit,
 }
 
 export global Actions {
@@ -47,14 +47,48 @@ export global Sidebar {
     in property <bool> scanning;
     callback filter-edited();
     callback select(id: string);
+    callback select-group(name: string);
     // Selects the previous (-1) or next (1) repository and returns its row.
     callback move(step: int) -> int;
     callback run(id: string, action: SidebarAction);
 }
 
+// MARK: Group
+
+export enum GroupAction { fetch, pull, switch, stop }
+export enum ResultState { none, running, done, skipped, failed }
+
+export struct GroupRow {
+    repo: SidebarRow,
+    // On the branch that most are on.
+    common: bool,
+    picked: bool,
+    state: ResultState,
+    result: string,
+}
+
+export global Group {
+    in property <string> name;
+    in property <[GroupRow]> rows;
+    in property <int> with-changes;
+    in property <int> to-push;
+    in property <int> to-pull;
+    in property <string> common-branch;
+    in property <int> on-common;
+    // The branch to switch to.
+    in-out property <string> target;
+    in property <[string]> suggestions;
+    in property <int> picked;
+    in property <bool> running;
+    in property <bool> has-results;
+    callback target-edited();
+    callback toggle(id: string);
+    callback run(action: GroupAction);
+}
+
 // MARK: Repository
 
-export enum Page { empty, no-repositories, loading, error, clean, changes }
+export enum Page { group, empty, no-repositories, loading, error, clean, changes }
 export enum Activity {
     none, staging, unstaging, discarding, committing, pushing, publishing, pulling, fetching, resolving, aborting,
     continuing, switching, creating-branch, merging,
@@ -89,7 +123,7 @@ export global Repo {
     in property <string> editor;
     in property <string> terminal;
 
-    out property <bool> selected: page != Page.empty && page != Page.no-repositories;
+    out property <bool> selected: page != Page.group && page != Page.empty && page != Page.no-repositories;
     out property <bool> busy: activity != Activity.none;
 }
 
@@ -322,6 +356,30 @@ export global Toasts {
     callback close(id: int);
     callback details(id: int);
     callback act(id: int);
+}
+
+export enum PaletteIcon {
+    repository, group, branch, remote-branch, pull, push, fetch, merge, stage, open, pull-request, refresh, settings,
+}
+
+export struct PaletteRow {
+    icon: PaletteIcon,
+    title: string,
+    subtitle: string,
+    highlighted: bool,
+}
+
+// The commands that are found by typing.
+export global Palette {
+    in property <bool> open;
+    in property <[PaletteRow]> rows;
+    in-out property <string> query;
+    callback edited();
+    // Highlights the previous (-1) or next (1) row and returns its position.
+    callback move(step: int) -> int;
+    callback accept();
+    callback choose(row: int);
+    callback close();
 }
 
 export global Preferences {

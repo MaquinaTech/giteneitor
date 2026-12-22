@@ -1,0 +1,113 @@
+import { ListView } from "std-widgets.slint";
+import { Icons, Theme } from "theme.slint";
+import { Palette, PaletteIcon, PaletteRow } from "state.slint";
+import { Icon, Label, SearchField } from "widgets.slint";
+import { Backdrop, Card } from "overlays.slint";
+
+component Row inherits Rectangle {
+    in property <PaletteRow> entry;
+    in property <int> index;
+    height: 36px;
+    accessible-role: list-item;
+    accessible-item-selectable: true;
+    accessible-item-selected: entry.highlighted;
+    accessible-label: entry.title + (entry.subtitle == "" ? "" : ", " + entry.subtitle);
+    accessible-action-default => { Palette.choose(root.index); }
+    Rectangle {
+        x: 6px;
+        width: parent.width - 12px;
+        y: 1px;
+        height: parent.height - 2px;
+        border-radius: 8px;
+        background: root.entry.highlighted ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+        area := TouchArea { clicked => { Palette.choose(root.index); } }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 12px;
+            spacing: 10px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    tint: root.entry.highlighted ? Theme.accent : Theme.secondary;
+                    source: root.entry.icon == PaletteIcon.pull ? Icons.arrow-down
+                        : root.entry.icon == PaletteIcon.push ? Icons.arrow-up
+                        : root.entry.icon == PaletteIcon.fetch ? Icons.sync
+                        : root.entry.icon == PaletteIcon.branch ? Icons.branch
+                        : root.entry.icon == PaletteIcon.remote-branch ? Icons.cloud
+                        : root.entry.icon == PaletteIcon.merge ? Icons.merge
+                        : root.entry.icon == PaletteIcon.stage ? Icons.plus-circle
+                        : root.entry.icon == PaletteIcon.open ? Icons.edit
+                        : root.entry.icon == PaletteIcon.pull-request ? Icons.pull-request
+                        : root.entry.icon == PaletteIcon.group ? Icons.files
+                        : root.entry.icon == PaletteIcon.refresh ? Icons.refresh
+                        : root.entry.icon == PaletteIcon.settings ? Icons.settings : Icons.folder;
+                }
+            }
+            Label { text: root.entry.title; }
+            Label {
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+                text: root.entry.subtitle;
+                color: Theme.secondary;
+                font-size: Theme.small;
+            }
+        }
+    }
+}
+
+export component PaletteOverlay inherits Backdrop {
+    focuses: false;
+    background: #00000033;
+    escaped => { Palette.close(); }
+    clicked => { Palette.close(); }
+    accessible-role: groupbox;
+    accessible-label: @tr("Command Palette");
+    // Its shadow, without the cost of a blurred one.
+    Rectangle {
+        x: card.x - 1px;
+        y: card.y + 2px;
+        width: card.width + 2px;
+        height: card.height + 2px;
+        border-radius: 15px;
+        background: #00000030;
+    }
+    card := Card {
+        y: 60px;
+        width: min(580px, root.width - 40px);
+        height: 50px + (Palette.rows.length == 0 ? 50px : min(Palette.rows.length * 36px, 360px, root.height - 140px)) + 6px;
+        VerticalLayout {
+            padding-bottom: 6px;
+            HorizontalLayout {
+                padding: 10px;
+                SearchField {
+                    placeholder: @tr("Repository, branch or action…");
+                    text <=> Palette.query;
+                    init => { self.focus(); }
+                    edited => {
+                        Palette.edited();
+                        list.content-y = 0px;
+                    }
+                    accepted => { Palette.accept(); }
+                    key-pressed(event) => {
+                        if (event.text == Key.DownArrow || event.text == Key.UpArrow) {
+                            list.ensure-row-visible(Palette.move(event.text == Key.DownArrow ? 1 : -1), ScrollBehavior.instant);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                list := ListView {
+                    for row[index] in Palette.rows: Row { entry: row; index: index; width: list.visible-width; }
+                }
+                if Palette.rows.length == 0: Text {
+                    text: @tr("No results");
+                    color: Theme.secondary;
+                    font-size: Theme.font-size;
+                }
+            }
+        }
+    }
+}

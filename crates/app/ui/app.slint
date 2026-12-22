@@ -1,15 +1,16 @@
 import { Icons, Theme } from "theme.slint";
-import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Conflict, Dialog, Diff, Page, Preferences, Repo, Sidebar, Toasts } from "state.slint";
+import { Action, Actions, Branches, BranchPurpose, Changes, Commit, Conflict, Dialog, Diff, Group, Page, Palette, Preferences, Repo, Sidebar, Toasts } from "state.slint";
 import { ClipboardState, Focus } from "state.slint";
 import { Clipboard, Splitter } from "widgets.slint";
 import { SidebarView } from "sidebar.slint";
 import { RepositoryView } from "repository.slint";
 import { AboutOverlay, DialogOverlay, ToastsOverlay } from "overlays.slint";
 import { BranchesOverlay } from "branches.slint";
+import { PaletteOverlay } from "palette.slint";
 import { SettingsOverlay } from "settings.slint";
 import { Strings } from "strings.slint";
 
-export { Actions, Branches, Changes, ClipboardState, Commit, Conflict, Dialog, Diff, Preferences, Repo, Sidebar, Strings, Theme, Toasts }
+export { Actions, Branches, Changes, ClipboardState, Commit, Conflict, Dialog, Diff, Group, Palette, Preferences, Repo, Sidebar, Strings, Theme, Toasts }
 
 export component MainWindow inherits Window {
     in-out property <length> sidebar-width: 270px;
@@ -21,7 +22,7 @@ export component MainWindow inherits Window {
     property <bool> about-open;
     in-out property <bool> settings-open;
     // Commands do nothing behind a dialog.
-    property <bool> covered: Dialog.open || about-open || settings-open || Branches.purpose != BranchPurpose.none;
+    property <bool> covered: Dialog.open || about-open || settings-open || Palette.open || Branches.purpose != BranchPurpose.none;
     property <bool> commands: Repo.selected && !covered;
     changed covered => { if (!covered) { Focus.restored += 1; } }
 
@@ -150,6 +151,13 @@ export component MainWindow inherits Window {
         Menu {
             title: @tr("View");
             MenuItem {
+                title: @tr("Command Palette");
+                shortcut: @keys(Control + K);
+                enabled: !root.covered || Palette.open;
+                activated => { Actions.run(Action.palette); }
+            }
+            MenuSeparator { }
+            MenuItem {
                 title: @tr("Bigger Text");
                 shortcut: @keys(Control + Shift? + "+");
                 activated => { Actions.run(Action.bigger-text); }
@@ -198,6 +206,7 @@ export component MainWindow inherits Window {
     }
     Clipboard { }
     if Branches.purpose != BranchPurpose.none: BranchesOverlay { }
+    if Palette.open: PaletteOverlay { }
     if root.settings-open: SettingsOverlay { close => { root.settings-open = false; } }
     if Dialog.open: DialogOverlay { }
     if root.about-open: AboutOverlay {

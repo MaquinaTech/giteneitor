@@ -3,6 +3,7 @@ import { Icons, Theme } from "theme.slint";
 import { Action, Actions, Activity, Branches, Operation, Page, Repo } from "state.slint";
 import { Hint, Icon, IconButton, Label, Pill, Spinner, Splitter, SyncBadge } from "widgets.slint";
 import { ChangesColumn } from "changes.slint";
+import { GroupView } from "group.slint";
 import { DetailPane } from "diff.slint";
 
 // The current branch, which opens the list of branches.
@@ -288,6 +289,7 @@ export component RepositoryView inherits Rectangle {
     in-out property <length> column-width;
     callback column-resized;
 
+    if Repo.page == Page.group: GroupView { }
     if Repo.page == Page.no-repositories: Hint {
         icon: Icons.folder-add;
         title: @tr("No Repositories");

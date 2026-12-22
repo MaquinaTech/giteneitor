@@ -125,6 +125,38 @@ component RepositoryRow inherits Rectangle {
     }
 }
 
+// The name of a group, which opens it.
+component GroupHeader inherits Rectangle {
+    in property <SidebarRow> entry;
+    accessible-role: button;
+    accessible-label: entry.name + ", " + @tr("group");
+    accessible-action-default => { Sidebar.select-group(root.entry.name); }
+    area := TouchArea { clicked => { Sidebar.select-group(root.entry.name); } }
+    Rectangle {
+        x: 6px;
+        y: parent.height - 23px;
+        width: parent.width - 12px;
+        height: 22px;
+        border-radius: 7px;
+        background: root.entry.selected ? Theme.selection : area.has-hover ? Theme.hover : transparent;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            Label {
+                horizontal-stretch: 1;
+                text: root.entry.name;
+                color: root.entry.selected ? Theme.text : Theme.tertiary;
+                font-size: Theme.small;
+                font-weight: 700;
+            }
+            if area.has-hover: VerticalLayout {
+                alignment: center;
+                Icon { source: Icons.chevron; size: 10px; }
+            }
+        }
+    }
+}
+
 export component SidebarView inherits Rectangle {
     background: Theme.sidebar;
 
@@ -175,7 +207,8 @@ export component SidebarView inherits Rectangle {
                             Sidebar.select(row.id);
                         }
                     }
-                    if row.kind != SidebarRowKind.repository: Label {
+                    if row.kind == SidebarRowKind.group: GroupHeader { entry: row; }
+                    if row.kind != SidebarRowKind.repository && row.kind != SidebarRowKind.group: Label {
                         x: 14px;
                         width: parent.width - 28px;
                         height: parent.height;
@@ -185,7 +218,7 @@ export component SidebarView inherits Rectangle {
                             : row.kind == SidebarRowKind.other ? @tr("Other")
                             : row.kind == SidebarRowKind.results ? @tr("Results")
                             : row.kind == SidebarRowKind.no-results
-                                ? @tr("No repository or branch matches “{}”", Sidebar.filter) : row.name;
+                                ? @tr("No repository or branch matches “{}”", Sidebar.filter) : "";
                         color: Theme.tertiary;
                         font-size: Theme.small;
                         font-weight: 700;

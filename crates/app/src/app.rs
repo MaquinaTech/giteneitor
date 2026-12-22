@@ -15,7 +15,9 @@ use giteneitor_core::{
 use slint::{ComponentHandle, SharedString};
 
 use crate::branches::Panel;
+use crate::group::Group;
 use crate::openers;
+use crate::palette::Palette;
 use crate::repo::{Item, RepoModel};
 use crate::settings::{self, CODE_FONT_SIZE, Cache, CachedRepo, Layout, Settings, Storage};
 use crate::tasks::{Signal, blocking, for_each, sleep, spawn};
@@ -25,7 +27,7 @@ use crate::view::View;
 /// How deep repositories are looked for.
 const SCAN_DEPTH: usize = 3;
 /// git processes at the same time when everything is refreshed.
-const PARALLEL: usize = 4;
+pub const PARALLEL: usize = 4;
 
 /// A short message over the window. It goes away by itself unless the pointer is over it.
 pub struct Toast {
@@ -62,11 +64,16 @@ pub struct App {
     pub settings: RefCell<Settings>,
     pub repos: RefCell<Vec<Rc<RepoModel>>>,
     pub selected: RefCell<Option<PathBuf>>,
+    /// The group on screen. Then there is no selected repository.
+    pub group: RefCell<Option<Rc<Group>>>,
+    /// The last group where something is being done, on screen or not.
+    pub running_group: RefCell<Option<Rc<Group>>>,
     pub filter: RefCell<String>,
     pub toasts: RefCell<Vec<Toast>>,
     pub question: RefCell<Option<Rc<OpenQuestion>>>,
     /// The panel to choose a branch, when it is open.
     pub branches: RefCell<Option<Panel>>,
+    pub palette: RefCell<Option<Palette>>,
     pub is_scanning: Cell<bool>,
     pub editor: RefCell<Option<openers::App>>,
     pub terminal: RefCell<Option<openers::App>>,
@@ -124,10 +131,13 @@ impl App {
             settings: RefCell::new(settings),
             repos: RefCell::default(),
             selected: RefCell::default(),
+            group: RefCell::default(),
+            running_group: RefCell::default(),
             filter: RefCell::default(),
             toasts: RefCell::default(),
             question: RefCell::default(),
             branches: RefCell::default(),
+            palette: RefCell::default(),
             is_scanning: Cell::default(),
             storage,
             writing: Arc::default(),
@@ -280,13 +290,10 @@ impl App {
     }
 
     pub fn select(self: &Rc<Self>, path: Option<PathBuf>) {
-        if *self.selected.borrow() == path {
+        if *self.selected.borrow() == path && self.group.borrow().is_none() {
             return;
         }
-        self.close_branches();
-        if let Some(previous) = self.selected_repo() {
-            previous.deselected();
-        }
+        self.deselect();
         *self.selected.borrow_mut() = path.clone();
         self.layout.borrow_mut().selected = path;
         self.save_later();
@@ -295,6 +302,20 @@ impl App {
             spawn(async move { repo.load_remote(false).await });
         }
         self.changed();
+    }
+
+    /// Leaves what is on screen, and frees the memory that only it needed.
+    pub fn deselect(&self) {
+        self.close_branches();
+        if let Some(previous) = self.selected_repo() {
+            previous.deselected();
+        }
+        *self.selected.borrow_mut() = None;
+        if let Some(group) = self.group.take() {
+            for repo in self.repos_in(&group.name) {
+                repo.deselected();
+            }
+        }
     }
 
     /// Looks for repositories in the root folders.
@@ -327,6 +348,10 @@ impl App {
         };
         *self.repos.borrow_mut() = repos;
         if self.selected.borrow().is_some() && self.selected_repo().is_none() {
+            self.select(None);
+        }
+        let group = self.group.borrow().as_ref().map(|group| group.name.clone());
+        if group.is_some_and(|name| self.repos_in(&name).is_empty()) {
             self.select(None);
         }
         if !is_same || self.watcher.borrow().is_none() {
@@ -679,6 +704,7 @@ impl App {
             return 0;
         }
         self.close_branches();
+        self.close_palette();
         let open = Rc::new(OpenQuestion { question, answer: Cell::default(), answered: Rc::default() });
         let answered = open.answered.wait();
         *self.question.borrow_mut() = Some(open.clone());
@@ -749,6 +775,9 @@ impl App {
         match action {
             Action::FetchAll => spawn(async move { app.fetch_all(false).await }),
             Action::AddFolder => spawn(async move { app.add_folder().await }),
+            // The same keys close it.
+            Action::Palette if self.palette.borrow().is_some() => self.close_palette(),
+            Action::Palette => self.open_palette(),
             Action::Scan => spawn(async move { app.scan().await }),
             Action::BiggerText => self.change_code_size(Some(1.0)),
             Action::SmallerText => self.change_code_size(Some(-1.0)),
