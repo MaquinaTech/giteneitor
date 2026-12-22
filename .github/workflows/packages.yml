@@ -4,7 +4,7 @@ name: Packages
 
 on:
   push:
-    branches: [rust-core]
+    branches: [main, rust-core]
   workflow_dispatch:
 
 permissions:

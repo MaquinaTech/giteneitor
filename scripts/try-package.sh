@@ -39,6 +39,13 @@ sleep 12
 cat "$DEMO/log.txt"
 kill -0 $PID || { wait $PID && code=0 || code=$?; echo "The app ended with $code." >&2; exit 1; }
 
+case "$(uname -s)" in
+    Darwin) footprint $PID | grep phys_footprint: ;;
+    Linux) echo "Memory: $(sudo awk '/^Pss:/ { print int($2 / 1024) " MB (proportional)" }' "/proc/$(pgrep -n giteneitor)/smaps_rollup")" ;;
+    *) powershell -NoProfile -Command "Get-Process Giteneitor | ForEach-Object {
+        'Memory: {0:N0} MB private, {1:N0} MB working set' -f (\$_.PrivateMemorySize64 / 1MB), (\$_.WorkingSet64 / 1MB) }" ;;
+esac
+
 mkdir -p "$(dirname "$PICTURE")"
 case "$(uname -s)" in
     Darwin) screencapture -x "$PICTURE" || echo "No picture." ;;

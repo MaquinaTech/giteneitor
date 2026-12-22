@@ -1,8 +1,8 @@
 #!/bin/bash
-# Builds the Rust app in release mode and packages it as a macOS app (ad-hoc signed).
+# Builds the app in release mode and packages it as a macOS app (ad-hoc signed).
 #
-#   ./scripts/build-rust-app.sh [folder]     # folder: where Giteneitor.app goes, target/macos by default
-#   GITENEITOR_UNIVERSAL=1 ./scripts/build-rust-app.sh     # for Apple silicon and Intel, not only for this Mac
+#   ./scripts/build-macos-app.sh [folder]     # folder: where Giteneitor.app goes, target/macos by default
+#   GITENEITOR_UNIVERSAL=1 ./scripts/build-macos-app.sh     # for Apple silicon and Intel, not only for this Mac
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,7 +28,7 @@ echo "→ Packaging…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/Giteneitor"
-cp "$ROOT/App/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp "$ROOT/packaging/macos/Info.plist" "$APP/Contents/Info.plist"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/crates/app/Cargo.toml" | head -1)"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion $MACOSX_DEPLOYMENT_TARGET" "$APP/Contents/Info.plist"

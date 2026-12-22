@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 pub const CODE_FONT_SIZE: f32 = 12.0;
 
-/// The preferences: the same file, with the same names, as the macOS app written in Swift.
+/// The preferences: the same file, with the same names, as version 1, a macOS app written in Swift.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {

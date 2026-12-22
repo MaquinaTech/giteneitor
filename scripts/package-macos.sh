@@ -7,7 +7,7 @@ OUT="$ROOT/target/packages"
 VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$ROOT/crates/app/Cargo.toml" | head -1)"
 DMG="$OUT/Giteneitor-$VERSION-macos.dmg"
 
-GITENEITOR_UNIVERSAL=1 "$ROOT/scripts/build-rust-app.sh"
+GITENEITOR_UNIVERSAL=1 "$ROOT/scripts/build-macos-app.sh"
 
 echo "→ Packaging the .dmg…"
 WORK="$(mktemp -d)"

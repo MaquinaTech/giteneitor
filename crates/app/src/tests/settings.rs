@@ -5,7 +5,7 @@ use giteneitor_core::Environment;
 use super::Folder;
 use crate::settings::{self, Cache, Layout, Settings, common_code_folders, matches_pattern};
 
-/// The file of the macOS app written in Swift.
+/// The file of version 1, a macOS app written in Swift.
 const FROM_SWIFT: &str = r#"{
     "rootFolders": ["/Users/x/Projects"], "favorites": ["/Users/x/Projects/a"], "hiddenRepos": [],
     "protectedBranches": ["main", "release/*"], "mergeSourceBranch": "develop",

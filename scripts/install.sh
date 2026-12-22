@@ -1,10 +1,11 @@
 #!/bin/bash
-# Builds Giteneitor and installs it in /Applications, or in ~/Applications when /Applications is not writable.
-# A running copy is asked to quit first; if it does not, nothing is replaced.
+# Builds Giteneitor for this Mac and installs it in /Applications, or in ~/Applications when /Applications is not
+# writable. A running copy is asked to quit first; if it does not, nothing is replaced.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-"$ROOT/scripts/build-app.sh"
+"$ROOT/scripts/build-macos-app.sh"
+APP="$ROOT/target/macos/Giteneitor.app"
 
 DEST="/Applications"
 if [[ ! -w "$DEST" || ( -e "$DEST/Giteneitor.app" && ! -w "$DEST/Giteneitor.app" ) ]]; then
@@ -28,5 +29,5 @@ if pgrep -xq Giteneitor; then
 fi
 
 rm -rf "$DEST/Giteneitor.app"
-cp -R "$ROOT/dist/Giteneitor.app" "$DEST/"
+cp -R "$APP" "$DEST/"
 echo "✓ Installed in $DEST/Giteneitor.app"
