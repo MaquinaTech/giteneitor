@@ -14,7 +14,7 @@ third fixes a bug in a service you haven't opened in weeks. Your job changes: le
 more *watching, reviewing and shipping*. You need to see what changed in every repository, read the diffs, keep what's
 good, commit it, push it and open the pull request, all without opening a 1.6 GB IDE for each one.
 
-Giteneitor is that control tower: every repository on one screen, live, in a 16 MB app that uses about 40 MB of memory
+Giteneitor is that control tower: every repository on one screen, live, in a 19 MB app that uses about 40 MB of memory
 and no CPU while it waits. No Electron and no web view: it is written in Rust.
 
 - **All your repositories at a glance.** It finds every repository under the folders you choose, groups them by
@@ -43,9 +43,9 @@ and no CPU while it waits. No Electron and no web view: it is written in Rust.
 When agents do the editing, an editor is no longer the place where you spend the day. What remains is reviewing and
 integrating changes across many repositories, and that is a Git workflow, not an IDE workflow.
 
-| Measured on the same 11 repositories, on a Mac | Giteneitor 2.0 | Visual Studio Code 1.146 |
+| Measured on the same 11 repositories, on a Mac | Giteneitor 2 | Visual Studio Code 1.146 |
 |---|---|---|
-| Size on disk | **16 MB** | 1.6 GB |
+| Size on disk | **19 MB** | 1.6 GB |
 | Processes | **1** | 9 |
 | Memory (physical footprint) | **37 MB** | 746 MB |
 | CPU while idle, over 60 s | **0.01 s** | 0.85 s |
@@ -60,8 +60,8 @@ How this was measured, so you can repeat it:
 - **Method:** memory is macOS's physical footprint summed over every process of the app, read 30 s (Giteneitor) or
   60 s (VS Code) after launch. CPU is the CPU time the app's processes used during the following 60 s with no
   interaction.
-- **Size** is the app built for one processor. The download for macOS has both, Apple silicon and Intel, and takes
-  twice as much once installed.
+- **Size** is version 2.1.0 of the app built for one processor. The download for macOS has both, Apple silicon and
+  Intel, and takes twice as much once installed. Memory and CPU were measured with version 2.0.
 
 Treat the numbers as indicative, not as a lab benchmark.
 
